@@ -1,3 +1,40 @@
+import {
+  Atelier,
+  WING_WALLS,
+  WING_SHOTS,
+  wingPlace,
+  type WingScreen,
+  type WingSite,
+} from "./atelier.ts";
+import {
+  HOUND,
+  MOTH,
+  DOG,
+  SILK,
+  SPRING,
+  RELIEF,
+  LAMP,
+  DIAL,
+  PEAL,
+  DAWN_TIME,
+  TOWER_WALLS,
+  Tower,
+  castleHeight,
+  type TowerScreen,
+} from "./tower.ts";
+import {
+  Archive,
+  FLOOD_SECONDS,
+  floodShot,
+  ARCHIVE_PROPS,
+  ARCHIVE_SHOTS,
+  LOCK,
+  VESSELS,
+  FONT,
+  type ArchiveScreen,
+  type ArchiveAction,
+} from "./archive.ts";
+import { ARCHIVE_WALLS } from "./archive-layout.ts";
 import { Campaign } from "../campaign.ts";
 import motion from "../../public/assets/motion/contract.json" with { type: "json" };
 import { ATTACKS, ENEMIES, type MoveInput } from "../game.ts";
@@ -77,11 +114,56 @@ type Screen =
   | "ending"
   | "mirror"
   | "tablet"
-  | "memorial";
-type Quest = "forest" | "bell" | "keeper" | "vestry" | "return" | "ossuary";
+  | "memorial"
+  | ArchiveScreen
+  | "offering"
+  | WingScreen
+  | TowerScreen;
+type Quest =
+  | "forest"
+  | "bell"
+  | "keeper"
+  | "vestry"
+  | "return"
+  | "ossuary"
+  | "archive"
+  | "tower";
 const courtyardFace = gate.z - gate.towerDepth / 2;
 
 export class ForestChapter extends Campaign {
+  readonly atelier = new Atelier();
+  get canTailor() {
+    return (
+      !this.tower.dawn &&
+      this.atelier.taken &&
+      !this.mimic.hp &&
+      this.hasClapper &&
+      !this.atelier.cloak
+    );
+  }
+  get canGive() {
+    return (
+      this.atelier.cloak &&
+      this.promised &&
+      this.vow === "one" &&
+      this.archive.fate === "release"
+    );
+  }
+  get wing() {
+    return wingPlace(this.player.x, this.player.z);
+  }
+  readonly tower = new Tower();
+  readonly hound;
+  readonly moth;
+  get towerFight() {
+    return this.spec === HOUND || this.spec === MOTH;
+  }
+  protected override get opponents() {
+    const opponents = super.opponents;
+    if (this.player.z < -145) opponents.push(this.hound, this.moth);
+    return opponents;
+  }
+  readonly archive = new Archive();
   readonly scout;
   readonly keeper;
   readonly mimic;
@@ -171,6 +253,29 @@ export class ForestChapter extends Campaign {
         this.enemies.delete(id);
     this.chests = [];
     this.drops = this.drops.slice(0, 2);
+    this.hound = {
+      ...this.scout,
+      ...DOG,
+      id: HOUND.actor,
+      area: "crypt" as const,
+      weapon: "unarmed" as const,
+      hp: HOUND.hp,
+      maxHp: HOUND.hp,
+      yaw: -0.32,
+    };
+    this.moth = {
+      ...this.scout,
+      ...SILK,
+      id: MOTH.actor,
+      area: "crypt" as const,
+      weapon: "unarmed" as const,
+      hp: MOTH.hp,
+      maxHp: MOTH.hp,
+      yaw: -0.2,
+    };
+    this.bounds.minZ = -231;
+    this.bounds.maxX = 32;
+    this.heightAt = castleHeight;
     this.obstacles = [
       ...this.obstacles.filter((o) => !o.chest),
       BELL_BASE,
@@ -179,7 +284,11 @@ export class ForestChapter extends Campaign {
       { x: VOTIVE.x, z: VOTIVE.z, hx: 0.37, hz: 0.29, minY: 2.31, maxY: 3.36 },
       { ...portalBarrier(CHOIR_PORTAL), door: "choir" },
       { ...portalBarrier(REAR_PORTAL), door: "ossuary" },
-      portalBarrier(MORTUARY_EXIT),
+      { ...portalBarrier(MORTUARY_EXIT), door: "archive" },
+      ...ARCHIVE_WALLS,
+      ...TOWER_WALLS,
+      ...WING_WALLS,
+      ...ARCHIVE_PROPS,
       { ...MIRROR, hx: 0.44, hz: 0.44, minY: 2.3, maxY: 3.8 },
       ...TABLETS.map((p) => ({
         ...p,
@@ -193,7 +302,16 @@ export class ForestChapter extends Campaign {
   get inEncounter() {
     return !!this.battle;
   }
+  get forestVision() {
+    return (
+      this.screen === "aftermath" &&
+      this.promised &&
+      this.archive.fate === "release" &&
+      this.archive.busy < 1.54
+    );
+  }
   get speaker() {
+    if (this.forestVision) return this.scout;
     return this.screen === "toll" || this.screen === "keeperStory"
       ? this.keeper
       : this.screen === "cantorName" || this.screen === "remembrance"
@@ -201,7 +319,66 @@ export class ForestChapter extends Campaign {
         : undefined;
   }
   get shot() {
+    if (Object.hasOwn(WING_SHOTS, this.screen))
+      return WING_SHOTS[this.screen as WingScreen];
     switch (this.screen) {
+      case "spring":
+      case "relief":
+      case "lamp": {
+        const p =
+          this.screen === "spring"
+            ? SPRING
+            : this.screen === "lamp"
+              ? LAMP
+              : RELIEF;
+        return {
+          eye: { x: p.x + 0.12, y: p.y + 1.84, z: p.z + 2.55 },
+          target: { x: p.x, y: p.y + 1.04, z: p.z },
+        };
+      }
+      case "dial":
+        return {
+          eye: { x: 0, y: DIAL.y + 2.25, z: DIAL.z + 7.86 },
+          target: { x: 0, y: DIAL.y + 2.34, z: DIAL.z },
+        };
+      case "offering":
+      case "chiming":
+      case "sunrise": {
+        const t = this.tower.dawn / DAWN_TIME;
+        if (this.atelier.gift && t > 0.54) {
+          const u = Math.min(1, (t - 0.54) / 0.38),
+            a = u * u * (3 - 2 * u);
+          const mix = (x: number, y: number) => x + (y - x) * a;
+          return {
+            eye: {
+              x: mix(-2.6 + t * 3.1, -3.39),
+              y: mix(PEAL.y + 2.6 + 3 * t, 16.55),
+              z: mix(PEAL.z + 7.8 + 2 * t, -212.39),
+            },
+            target: {
+              x: mix(0, -3.56),
+              y: mix(PEAL.y + 3.45, 16.48),
+              z: mix(PEAL.z, -215.58),
+            },
+          };
+        }
+        return {
+          eye: {
+            x: -2.6 + t * 3.1,
+            y: PEAL.y + 2.6 + 3 * t,
+            z: PEAL.z + 7.8 + 2 * t,
+          },
+          target: { x: 0, y: PEAL.y + 3.45, z: PEAL.z },
+        };
+      }
+      case "flood":
+        return floodShot(FLOOD_SECONDS - this.archive.busy);
+      case "channels":
+      case "vessels":
+      case "letter":
+        return ARCHIVE_SHOTS[this.screen];
+      case "aftermath":
+        return ARCHIVE_SHOTS.letter;
       case "weapon": {
         const { x, y, z } = this.drops[this.selectedDrop];
         return {
@@ -246,7 +423,57 @@ export class ForestChapter extends Campaign {
       this.clearLine(this.player, point)
     );
   }
+  private get wingSite(): WingSite | undefined {
+    const { x, z } = this.player;
+    const touch = (x: number, z: number, r = 2) =>
+      this.reachable({ x, z, y: 2.4 }, r);
+    if (!this.openDoors.has("atelier") && x < 13.7 && touch(13.62, -26, 2.4))
+      return this.atelier.key ? "door" : "locked";
+    if (!this.guardianOutcome) return;
+    if (!this.atelier.key && touch(19.72, -45.8, 1.9)) return "shears";
+    if (!this.openDoors.has("grille") && z > -34 && touch(19, -33.9, 2.35))
+      return "bolt";
+    if (!this.openDoors.has("curtain") && x < 24 && touch(23.84, -28, 2.35))
+      return "seam";
+    if (!this.atelier.taken && x > 24 && touch(28.8, -28, 2.05))
+      return "spindle";
+    if (
+      touch(
+        Math.max(16.8, Math.min(x, 19.2)),
+        Math.max(-29.1, Math.min(z, -25.9)),
+        1.44,
+      )
+    )
+      return "pattern";
+  }
   private get site() {
+    if (this.player.x > 7.25) return this.wingSite;
+    if (this.quest === "tower") {
+      const close = (p: typeof SPRING, edge: number, range = 2.1) =>
+        this.reachable({ ...p, z: p.z + edge }, range);
+      if (!this.tower.drank && close(SPRING, 1.05)) return "spring";
+      if (close(RELIEF, 0.52)) return "relief";
+      if (!this.tower.oil && close(LAMP, 0.63)) return "lamp";
+      if (this.hound.hp > 0 && this.reachable(this.hound, 2.55)) return "hound";
+      if (this.moth.hp > 0 && this.reachable(this.moth, 2.55)) return "moth";
+      if (!this.tower.solved && close(DIAL, 0.68, 2.85)) return "dial";
+      if (close(PEAL, 0.93)) return this.tower.dawn ? "sunrise" : "chiming";
+    }
+    if (this.quest === "archive") {
+      if (
+        !this.archive.path.solved &&
+        this.reachable({ ...LOCK, z: LOCK.z + 0.55 }, 1.95)
+      )
+        return "channels";
+      if (this.openDoors.has("sluice")) {
+        if (
+          !this.archive.balanced &&
+          this.reachable({ ...VESSELS, z: VESSELS.z + 0.58 }, 2)
+        )
+          return "vessels";
+        if (this.reachable({ ...FONT, z: FONT.z + 1.05 }, 1.9)) return "letter";
+      }
+    }
     for (const drop of this.drops) {
       if (
         drop.active &&
@@ -301,6 +528,42 @@ export class ForestChapter extends Campaign {
     if (typeof site === "number") return "Осмотреть плиту";
     if (typeof site === "object") return "Осмотреть оружие";
     switch (site) {
+      case "locked":
+        return "Осмотреть замок";
+      case "door":
+        return "Отпереть мастерскую";
+      case "shears":
+        return "Взять ключ портного";
+      case "pattern":
+        return this.canTailor ? "Сшить плащ" : "Развернуть выкройку";
+      case "seam":
+        return "Осмотреть шов";
+      case "spindle":
+        return "Взять веретено";
+      case "bolt":
+        return "Поднять засов";
+      case "sunrise":
+        return "Вспомнить рассвет";
+      case "spring":
+        return "Выпить из чаши";
+      case "relief":
+        return "Прочесть зарубки";
+      case "lamp":
+        return "Взять склянку";
+      case "hound":
+        return "Бросить вызов";
+      case "moth":
+        return "Разбудить мотылька";
+      case "dial":
+        return "Осмотреть часы";
+      case "chiming":
+        return "Ударить в колокол";
+      case "channels":
+        return "Осмотреть шлюз";
+      case "vessels":
+        return "Отмерить воду";
+      case "letter":
+        return this.archive.balanced ? "Прочесть письмо" : "Осмотреть купель";
       case "coffer":
         return this.mimicAwake
           ? "Вернуться к мимику"
@@ -316,7 +579,12 @@ export class ForestChapter extends Campaign {
       case "gate":
         return "Прислушаться к воротам";
       case "bell":
-        if (this.quest === "ossuary") return "Прислушаться";
+        if (
+          this.quest === "ossuary" ||
+          this.quest === "archive" ||
+          this.quest === "tower"
+        )
+          return "Прислушаться";
         return this.quest === "return"
           ? this.clapperMounted
             ? "Позвонить в колокол"
@@ -353,6 +621,79 @@ export class ForestChapter extends Campaign {
       return;
     }
     switch (site) {
+      case "sunrise":
+      case "locked":
+      case "shears":
+      case "door":
+      case "pattern":
+      case "seam":
+      case "bolt":
+      case "spindle":
+        this.stopWalking();
+        this.screen = site;
+        if (site === "locked") this.atelier.seenDoor = true;
+        if (site === "pattern") {
+          this.atelier.read = true;
+          if (this.canTailor) this.screen = "tailoring";
+        }
+        if (site === "door" || site === "bolt") {
+          this.unbar(site === "door" ? "atelier" : "grille");
+          if (site === "door") this.atelier.trace("atelier");
+          this.atelier.busy = 1.65;
+        }
+        if (site === "shears" || site === "spindle") {
+          if (site === "shears") this.atelier.key = true;
+          else this.atelier.taken = true;
+          this.atelier.trace(site === "shears" ? "key" : "spindle");
+        }
+        return;
+      case "hound":
+        this.startFight(HOUND);
+        return;
+      case "moth":
+        this.startFight(MOTH);
+        return;
+      case "spring":
+      case "relief":
+      case "lamp":
+      case "dial":
+      case "chiming":
+        if (site === "chiming" && this.canGive) {
+          this.stopWalking();
+          this.screen = "offering";
+          return;
+        }
+        if (site === "dial" && this.moth.hp > 0) {
+          this.notice("Стрелки обмотаны шёлком. Найди мотылька в зале.");
+          return;
+        }
+        this.stopWalking();
+        if (site === "spring") {
+          this.tower.drank = true;
+          this.player.hp = this.player.maxHp;
+          this.flasks++;
+        }
+        if (site === "relief") this.tower.read = true;
+        if (site === "lamp") {
+          this.tower.oil = true;
+          this.regenFlasks++;
+        }
+        this.screen = site;
+        return;
+      case "letter":
+        if (!this.archive.balanced) {
+          this.notice(
+            "На дне сухой купели четыре черты. Отмерь воду в колбах у входа.",
+          );
+          return;
+        }
+      // fall through
+      case "channels":
+      case "vessels":
+        this.stopWalking();
+        this.archive.hint = false;
+        this.screen = site;
+        return;
       case "coffer":
         this.stopWalking();
         this.screen = "coffer";
@@ -371,7 +712,11 @@ export class ForestChapter extends Campaign {
         this.notice("Из леса доносится пение. Кто-то ещё ждёт.");
         return;
       case "bell":
-        if (this.quest === "ossuary") {
+        if (
+          this.quest === "ossuary" ||
+          this.quest === "archive" ||
+          this.quest === "tower"
+        ) {
           this.notice("Из-за дальней решётки часовни тянет холодом.");
           return;
         }
@@ -406,7 +751,12 @@ export class ForestChapter extends Campaign {
   private startFight(spec: Encounter) {
     this.stopWalking();
     this.spec = spec;
-    this.enemy = this.enemies.get(spec.actor)!;
+    this.enemy =
+      spec === HOUND
+        ? this.hound
+        : spec === MOTH
+          ? this.moth
+          : this.enemies.get(spec.actor)!;
     this.checkpoint = {
       hp: this.player.hp,
       maxHp: this.player.maxHp,
@@ -423,7 +773,7 @@ export class ForestChapter extends Campaign {
       this.equipped,
       this.combatSeed,
     );
-    this.stage = new Duel(this.player, this.enemy);
+    this.stage = new Duel(this.player, this.enemy, this.towerFight);
     this.player.mode = "idle";
     this.player.time = this.beatTime = 0;
     this.contacted = false;
@@ -436,6 +786,7 @@ export class ForestChapter extends Campaign {
   }
   private admit(outcome: "paid" | "won") {
     this.guardianOutcome = outcome;
+    this.atelier.trace("choir");
     this.openDoors.add("choir");
     this.doorOpenedAt.set("choir", this.elapsed);
     this.quest = "vestry";
@@ -474,7 +825,39 @@ export class ForestChapter extends Campaign {
     if (this.screen === "choice" && this.battle && this.battle.regenFlasks > 0)
       this.screen = "potions";
   }
+  rotateCloth(n: number) {
+    if (this.screen === "tailoring" && this.canTailor) this.atelier.rotate(n);
+  }
+  stitch(n: number) {
+    if (this.screen !== "seam") return;
+    if (this.atelier.sew(n)) {
+      this.unbar("curtain");
+      this.atelier.trace("curtain");
+      this.screen = "unstitched";
+      this.atelier.busy = 2.2;
+    }
+  }
   select(option: CourtOption) {
+    if (
+      this.screen === "offering" &&
+      this.canGive &&
+      (option === "gift" || option === "keepCloak")
+    ) {
+      if (option === "gift") {
+        this.atelier.gift = true;
+        this.atelier.trace("gift");
+      }
+      this.screen = "chiming";
+      return;
+    }
+    if (this.screen === "seals" && option === "recall") {
+      this.atelier.trace("hint");
+      return;
+    }
+    if (this.screen === "dial" && (option === "solar" || option === "lunar")) {
+      this.tower.turn(option === "solar" ? "sun" : "moon");
+      return;
+    }
     if (this.screen === "weapon" && option === "swap") {
       this.swapWeapon(this.selectedDrop);
       return;
@@ -491,12 +874,12 @@ export class ForestChapter extends Campaign {
     }
     if (
       this.screen === "defeat" &&
-      this.spec === MIMIC &&
+      (this.spec === MIMIC || this.towerFight) &&
       option === "retreat"
     ) {
       this.player.mode = "idle";
-      this.player.time = this.mimic.time = 0;
-      this.mimic.mode = "idle";
+      this.player.time = this.enemy.time = 0;
+      this.enemy.mode = "idle";
       this.battle = this.result = this.checkpoint = this.stage = undefined;
       this.screen = "trail";
       return;
@@ -551,6 +934,7 @@ export class ForestChapter extends Campaign {
       option === "promise" &&
       !this.cleared
     ) {
+      this.atelier.trace("promise");
       this.promised = this.cleared = true;
       this.coins += SCOUT.reward;
       this.completedAreas.add("forest");
@@ -595,6 +979,7 @@ export class ForestChapter extends Campaign {
       this.presses++;
       this.lastMark = option;
       this.wrongMark = option !== INSCRIPTION[this.marks];
+      this.atelier.press(option, this.wrongMark, this.marks);
       this.marks = this.wrongMark ? 0 : this.marks + 1;
       if (this.marks === INSCRIPTION.length) this.screen = "relic";
     } else if (
@@ -602,12 +987,71 @@ export class ForestChapter extends Campaign {
       (option === "one" || option === "all")
     ) {
       this.vow = option;
+      if (option === "one") this.atelier.trace("solo");
       this.ringTime = 0;
       this.screen = "ringing";
     }
   }
+  operate(action: ArchiveAction) {
+    if (!this.archive.act(this.screen, action)) return false;
+    if (this.archive.fate) {
+      if (this.archive.fate === "release") this.atelier.trace("release");
+      this.screen = "aftermath";
+    }
+    return true;
+  }
+  private unbar(id: string) {
+    this.openDoors.add(id);
+    this.doorOpenedAt.set(id, this.elapsed);
+  }
   advance() {
+    if (
+      this.archive.busy > 0 ||
+      this.tower.progress > 0 ||
+      this.atelier.busy > 0
+    )
+      return;
     switch (this.screen) {
+      case "locked":
+      case "shears":
+      case "door":
+      case "pattern":
+      case "seam":
+      case "tailoring":
+      case "offering":
+      case "unstitched":
+      case "bolt":
+      case "spindle":
+        this.screen = "trail";
+        break;
+      case "aftermath":
+        this.atelier.trace("tower");
+        this.unbar("tower");
+        this.quest = "tower";
+        this.screen = "trail";
+        break;
+      case "dial":
+        if (this.tower.solved) this.unbar("clock");
+        this.screen = "trail";
+        break;
+      case "spring":
+      case "relief":
+      case "lamp":
+      case "sunrise":
+        this.screen = "trail";
+        break;
+      case "memorial":
+        this.atelier.trace("archive");
+        this.quest = "archive";
+        this.openDoors.add("archive");
+        this.doorOpenedAt.set("archive", this.elapsed);
+        this.screen = "trail";
+        break;
+      case "channels":
+      case "vessels":
+      case "letter":
+        this.screen = "trail";
+        break;
       case "potions":
         this.screen = "choice";
         break;
@@ -616,6 +1060,7 @@ export class ForestChapter extends Campaign {
         this.screen = "trail";
         break;
       case "ending":
+        this.atelier.trace("bell");
         this.quest = "ossuary";
         this.screen = "trail";
         break;
@@ -661,13 +1106,17 @@ export class ForestChapter extends Campaign {
         this.player.hp = battle.hp;
         this.flasks = battle.flasks;
         this.regenFlasks = battle.regenFlasks;
+        if (this.spec === MIMIC) this.atelier.trace("mimic");
         this.coins += this.spec.reward;
         this.enemy.hp = 0;
         this.enemy.yaw = Math.atan2(Duel.dx, Duel.dz);
         this.player.mode = "idle";
         this.player.time = 0;
         this.stage = undefined;
-        if (this.spec === SCOUT) {
+        if (this.towerFight) {
+          if (this.spec === HOUND) this.unbar("kennel");
+          this.screen = "trail";
+        } else if (this.spec === SCOUT) {
           this.cleared = true;
           this.completedAreas.add("forest");
           this.screen = "trail";
@@ -704,6 +1153,42 @@ export class ForestChapter extends Campaign {
     this.enemy.time = 0;
   }
   override update(dt: number, input: MoveInput) {
+    if (this.atelier.busy > 0) {
+      this.elapsed += dt;
+      this.atelier.busy = Math.max(0, this.atelier.busy - dt);
+      return;
+    }
+    if (this.screen === "chiming") {
+      this.tower.dawn = Math.min(DAWN_TIME, this.tower.dawn + dt);
+      if (this.tower.dawn >= DAWN_TIME) {
+        this.atelier.trace("dawn");
+        this.screen = "sunrise";
+      }
+      return;
+    }
+    if (this.screen === "dial") {
+      this.tower.progress = Math.max(0, this.tower.progress - dt);
+      return;
+    }
+    if (this.archive.busy > 0) {
+      if (this.forestVision) {
+        this.scout.time += dt;
+        this.scout.yaw = -0.39 + 0.65 * Math.pow(this.archive.busy / 1.54, 2);
+      }
+      this.archive.busy = Math.max(0, this.archive.busy - dt);
+      if (!this.archive.busy) {
+        if (this.screen === "channels" && this.archive.path.solved) {
+          this.archive.lastDisk = -1;
+          this.screen = "flood";
+          this.openDoors.add("sluice");
+          this.doorOpenedAt.set("sluice", this.elapsed);
+          this.archive.busy = FLOOD_SECONDS;
+        } else if (this.screen === "flood") {
+          this.screen = "trail";
+        }
+      }
+      return;
+    }
     if (this.screen === "reveal") {
       this.elapsed += dt;
       if (this.elapsed - this.mimicAwokeAt >= 1.15) this.screen = "dialogue";
@@ -724,6 +1209,8 @@ export class ForestChapter extends Campaign {
       this.scout.time += dt;
       this.keeper.time += dt;
       this.mimic.time += dt;
+      this.hound.time += dt;
+      this.moth.time += dt;
       this.updateLocomotion(dt, input);
       if (
         this.quest === "forest" &&
@@ -747,11 +1234,13 @@ export class ForestChapter extends Campaign {
       ? 0.5
       : heroTurn
         ? attack.contact
-        : this.spec === MIMIC
-          ? lead + 0.36
-          : lead +
-            (0.68 * (attack.contact * 0.28)) /
-              (attack.duration - attack.contact * 0.72);
+        : this.towerFight
+          ? lead + 0.32
+          : this.spec === MIMIC
+            ? lead + 0.36
+            : lead +
+              (0.68 * (attack.contact * 0.28)) /
+                (attack.duration - attack.contact * 0.72);
     const hit = heroTurn ? result.strike : result.reply;
     const fall = hit?.lethal ?? false;
     const recovery = drink
@@ -797,7 +1286,7 @@ export class ForestChapter extends Campaign {
                   ground: who.y,
                   y:
                     who.y +
-                    (who.kind === "mimic"
+                    (who.kind === "mimic" || (heroTurn && this.spec === HOUND)
                       ? 0.67
                       : heroTurn && this.spec === KEEPER
                         ? 1.35

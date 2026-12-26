@@ -32,12 +32,30 @@ jobs:
             check: resource-soak
             minutes: 30
             artifact: browser-resource-report
+          # Keep the two full castle journeys on separate runners.
           - suite: portrait
             check: portrait-gameplay
+            shard: "1/4"
             minutes: 40
-            artifact: portrait-gameplay-report
+            artifact: portrait-gameplay-report-1
+          - suite: portrait
+            check: portrait-gameplay-2
+            shard: "2/4"
+            minutes: 40
+            artifact: portrait-gameplay-report-2
+          - suite: portrait
+            check: portrait-gameplay-3
+            shard: "3/4"
+            minutes: 40
+            artifact: portrait-gameplay-report-3
+          - suite: portrait
+            check: portrait-gameplay-4
+            shard: "4/4"
+            minutes: 40
+            artifact: portrait-gameplay-report-4
     env:
-      NEW0_RESOURCE_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.suite }}
+      NEW0_RESOURCE_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.check }}
+      NEW0_PORTRAIT_SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

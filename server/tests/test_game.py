@@ -1,3 +1,4 @@
+import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -35,9 +36,9 @@ def login(c, user_id=42):
     return {"Authorization": "Bearer " + r.json()["token"]}
 
 
-def test_portrait_autoplay_report_round_trip(client):
+def portrait_payload():
     metrics = {"seconds": 1.0, "frames": 60, "fps": 60.0, "p95_ms": 16.7, "over_25_ms": 0, "over_50_ms": 0}
-    body = {
+    return {
         "protocol": "portrait-auto-1",
         "client_revision": "a" * 16,
         "asset_revision": "b" * 16,
@@ -55,6 +56,11 @@ def test_portrait_autoplay_report_round_trip(client):
         "combat": metrics,
         "mimic": metrics,
     }
+
+
+def test_portrait_autoplay_report_round_trip(client):
+    body = portrait_payload()
+    metrics = body["mimic"]
     assert client.post("/api/diagnostics", json=body).status_code == 401
     headers = login(client)
     for change in ({"score": 5}, {"weapon_swaps": 4}, {"mimic": {**metrics, "fps": -1}}):
@@ -64,6 +70,114 @@ def test_portrait_autoplay_report_round_trip(client):
     url = "/api/diagnostics/" + result.json()["id"]
     assert client.get(url, headers=headers).json() == body
     assert client.get(url, headers=login(client, 43)).status_code == 404
+
+
+def castle_payload():
+    phases = ("forest", "court", "chapel", "atelier", "crypt", "archive", "garden", "clock", "belfry")
+    metrics = {"seconds": 60, "frames": 7200, "fps": 120, "p95_ms": 8.34, "over_25_ms": 0, "over_50_ms": 0}
+    return {
+        **portrait_payload(),
+        "protocol": "portrait-castle-1",
+        "overall": {**metrics, "seconds": 600, "frames": 72000},
+        "puzzles": metrics,
+        "hound": metrics,
+        "moth": metrics,
+        "phases": {name: metrics for name in phases},
+        "last_phase": "belfry",
+        "cloak_sewn": True,
+        "gift": True,
+        "hound_defeated": True,
+        "moth_defeated": True,
+        "context_losses": 0,
+        "elapsed_seconds": 600.025,
+        "slowest_ms": 19.8,
+        "p99_ms": 10.1,
+    }
+
+
+def test_castle_diagnostics_preserve_long_120hz_sessions_for_owner_only(client):
+    body = castle_payload()
+    assert client.post("/api/diagnostics", json=body).status_code == 401
+    headers = login(client)
+    result = client.post("/api/diagnostics", headers=headers, json=body)
+    assert result.status_code == 200, result.text
+    url = "/api/diagnostics/" + result.json()["id"]
+    assert client.get(url, headers=headers).json() == body
+    assert client.get(url, headers=login(client, 43)).status_code == 404
+    assert client.post("/api/diagnostics", headers=headers, json=body).status_code == 429
+    with client.app.state.db.connect() as c:
+        assert c.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == 0
+
+
+def test_interrupted_castle_report_preserves_slow_frames_and_unvisited_phases(client):
+    body = castle_payload()
+    empty = dict.fromkeys(body["overall"], 0)
+    slow = {"seconds": 901.5, "frames": 1, "fps": 0.0011, "p95_ms": 901500, "over_25_ms": 1, "over_50_ms": 1}
+    body.update(
+        completed=False,
+        weapon="sword",
+        weapon_swaps=0,
+        mimic_defeated=False,
+        regen_used=False,
+        cloak_sewn=False,
+        gift=False,
+        hound_defeated=False,
+        moth_defeated=False,
+        pauses=2,
+        context_losses=1,
+        elapsed_seconds=920,
+        slowest_ms=901500,
+        p99_ms=901500,
+        overall=slow,
+        last_phase="forest",
+        phases={name: slow if name == "forest" else empty for name in body["phases"]},
+    )
+    for key in ("movement", "combat", "mimic", "puzzles", "hound", "moth"):
+        body[key] = empty
+    headers = login(client)
+    result = client.post("/api/diagnostics", headers=headers, json=body)
+    assert result.status_code == 200, result.text
+    assert client.get("/api/diagnostics/" + result.json()["id"], headers=headers).json() == body
+
+
+def test_castle_report_requires_complete_bounded_fields_and_strict_phase_names(client):
+    body = castle_payload()
+    headers = login(client)
+    phases = body["phases"]
+    missing = {name: value for name, value in phases.items() if name != "clock"}
+    for change in (
+        {"protocol": "portrait-auto-1"},
+        {"last_phase": "tower"},
+        {"phases": missing},
+        {"phases": {**missing, "tower": body["overall"]}},
+        {"phases": {**phases, "tower": body["overall"]}},
+        {"phases": {**phases, "clock": {**body["moth"], "over_50_ms": -1}}},
+        {"overall": {**body["overall"], "frames": 100001}},
+        {"moth": {**body["moth"], "raw_intervals": []}},
+        {"context_losses": 100001},
+        {"elapsed_seconds": -1},
+        {"slowest_ms": "Infinity"},
+        {"p99_ms": None},
+        {"gift": 1},
+        {"score": 999},
+    ):
+        result = client.post("/api/diagnostics", headers=headers, json={**body, **change})
+        assert result.status_code == 422, change
+    for field in body.keys() - portrait_payload().keys():
+        missing_field = {key: value for key, value in body.items() if key != field}
+        assert client.post("/api/diagnostics", headers=headers, json=missing_field).status_code == 422, field
+
+
+def test_diagnostics_reject_overflowing_json_numbers_without_echoing_input(client):
+    headers = {**login(client), "Content-Type": "application/json"}
+    body = castle_payload()
+    body["p99_ms"] = float("inf")
+    data = json.dumps(body).replace("Infinity", "1e400")
+    result = client.post("/api/diagnostics", headers=headers, content=data)
+    assert result.status_code == 422
+    assert "p99_ms" not in result.text
+    with client.app.state.db.connect() as c:
+        assert c.execute("SELECT COUNT(*) FROM device_reports").fetchone()[0] == 0
 
 
 def device_payload():

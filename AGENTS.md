@@ -26,6 +26,13 @@
   Inspect new stairs, raised floors and arches in both directions in the live
   camera. Check the rendered masonry against the walkable surface in the
   environment asset validator. Keep deliberate windows and doorways open.
+- Check both routes in motion at 320×568 and 430×932. Walk each location in both
+  directions and compare adjacent frames during slow camera sweeps, near and far.
+  Reject z-fighting, black flashes and unintended mesh intersections. Check rail
+  ends against walls, pennants against lights and the full sweep of gears against
+  lamps. Props must rest on their supports, and flowing water needs a visible outlet.
+  Pass under each low lintel both ways without the camera switching shoulders or
+  reversing the player's heading. Keep regression checks for these cases.
 - A fresh contributor can play `?chapter=forest` and start with **«Устройство играбельной версии»** in the brief.
   Its preview must work for a real Telegram player. The guest review panel and
   autoplay remain useful for development of the existing showcase.

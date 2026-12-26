@@ -45,17 +45,26 @@ async function enter(page, signed = false, seed = 59, autoplay = false) {
     requests.push(path);
     if (path === "/api/config")
       return route.fulfill({
-        json: { allow_guest: true, bootstrap_attempts: 1 },
+        json: {
+          allow_guest: true,
+          bootstrap_attempts: 1,
+          drop_url: "https://example.org/collection",
+        },
       });
     if (path === (signed ? "/api/auth/telegram" : "/api/auth/guest"))
       return route.fulfill({
         json: { token: "fixture", user: { name: "Test", is_guest: !signed } },
       });
+    if (path === "/api/atelier/preview")
+      return route.fulfill({
+        json: { percent: 5, code: "DEMO-NEW0-05", threads: ["seals", "mimic"] },
+      });
     return route.fulfill({ status: 404, json: {} });
   });
   await page.goto(
     autoplay
-      ? "/index.html?chapter=forest&check=1"
+      ? "/index.html?chapter=forest&check=" +
+          (autoplay === "castle" ? "castle" : "1")
       : "/index.html?chapter=forest&routeProbe=1&seed=" + seed,
   );
   await expect(page.locator("#advance")).toHaveText(
@@ -97,6 +106,102 @@ async function enter(page, signed = false, seed = 59, autoplay = false) {
       .evaluate((b, t) => !b.hidden && b.textContent.includes(t), text);
   return { requests, touch, at, tap, walk, near, session };
 }
+async function checkUnfoldedTag(page, code) {
+  await expect(page.locator("#thread-code")).toHaveText(code);
+  // The game clock is paused. The tag has a separate CSS delay for the dawn.
+  await page
+    .locator("#woven-tag")
+    .evaluate((e) => e.getAnimations().forEach((a) => a.finish()));
+  await expect(page.locator("#thread-copy")).toBeVisible();
+}
+async function checkArchivePanel(page, phase, tap) {
+  if (
+    ![
+      "channels",
+      "vessels",
+      "letter",
+      "aftermath",
+      "relief",
+      "spring",
+      "astrolabe",
+      "aligned",
+      "sunrise",
+    ].includes(phase)
+  )
+    return;
+  if (phase === "sunrise") await checkUnfoldedTag(page, "DEMO-NEW0-05");
+  const read = page.locator("#chapter button:visible");
+  const missed = await read.evaluateAll((buttons) =>
+    buttons
+      .filter((button) => {
+        const r = button.getBoundingClientRect();
+        return (
+          r.width < 44 ||
+          r.height < 44 ||
+          r.bottom > innerHeight ||
+          ![3, r.width / 2, r.width - 3].every((x) =>
+            button.contains(
+              document.elementFromPoint(r.left + x, r.top + r.height / 2),
+            ),
+          )
+        );
+      })
+      .map((button) => button.id),
+  );
+  expect(missed).toEqual([]);
+  if (phase === "channels" || phase === "vessels") {
+    const id = phase === "channels" ? "#disk-1" : "#fillLarge";
+    await tap("#hint");
+    await expect(page.locator(id)).toHaveClass(/hinted/);
+    await tap("#hint");
+    await expect(page.locator(id)).not.toHaveClass(/hinted/);
+  }
+  if (phase === "aftermath")
+    await expect(page.locator("#advance")).toBeEnabled();
+}
+test("castle autoplay excludes Telegram pauses and saves a partial report on lost context", async ({
+  page,
+}) => {
+  const { tap } = await enter(page, true, 90, "castle");
+  const reports = [];
+  await page.route("**/api/diagnostics", async (route) => {
+    reports.push(route.request().postDataJSON());
+    await route.fulfill(
+      reports.length === 1
+        ? { status: 503, json: {} }
+        : { json: { id: "fixture-receipt" } },
+    );
+  });
+  await expect(page.locator("#panel-title")).toContainText("Весь замок");
+  await tap("#advance");
+  await elapse(page, 2400);
+  await expect(page.locator("#auto-live")).toContainText("FPS");
+  await page.evaluate(() => window.telegramTestEvents.get("deactivated")());
+  await page.clock.fastForward(65000);
+  await page.evaluate(() => window.telegramTestEvents.get("activated")());
+  await elapse(page, 800);
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("game-context-lost")),
+  );
+  await expect(page.locator("#retry-report")).toBeVisible();
+  await tap("#retry-report");
+  await expect(page.locator("#auto-save")).toHaveText("Отчёт сохранён");
+  expect(reports).toHaveLength(2);
+  expect(reports[0]).toEqual(reports[1]);
+  expect(reports[0]).toMatchObject({
+    protocol: "portrait-castle-1",
+    completed: false,
+    pauses: 1,
+    context_losses: 1,
+    last_phase: "forest",
+    gift: false,
+  });
+  expect(reports[0].overall.frames).toBeGreaterThan(0);
+  expect(reports[0].elapsed_seconds).toBeLessThan(4);
+  expect(reports[0].slowest_ms).toBeLessThan(500);
+  expect(reports[0].phases.belfry.frames).toBe(0);
+  await expect(page.locator("#advance")).toHaveText("Пройти ещё раз");
+});
 test("portrait autoplay shows the weapon exchange, fights the mimic and retries the same device report", async ({
   page,
 }) => {
@@ -166,7 +271,10 @@ test("portrait play: concurrent taps, camera, rotation, inactive webview, retry 
   expect(await page.evaluate(() => window.lockCount || 0)).toBe(0);
   await page.setViewportSize({ width: 393, height: 720 });
   await page.clock.runFor(64);
-  expect(await page.evaluate(() => window.lockCount)).toBe(1);
+  // Chromium delivers the actual resize independently of the mocked RAF clock.
+  // Wait for the new layout before checking that Telegram locked exactly once.
+  await expect(page.locator("#orientation")).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.lockCount)).toBe(1);
   await page.evaluate(() => {
     const tg = window.Telegram.WebApp;
     tg.isExpanded = false;
@@ -303,6 +411,7 @@ test("portrait play: concurrent taps, camera, rotation, inactive webview, retry 
         await page.clock.fastForward(Math.round((Math.min(n, 5) * 1000) / 60));
     },
     async (phase) => {
+      await checkArchivePanel(page, phase, tap);
       if (!["warden", "seals", "vow", "palm", "name-of-singer"].includes(phase))
         return;
       for (const action of await page
@@ -324,10 +433,13 @@ test("portrait play: concurrent taps, camera, rotation, inactive webview, retry 
         ).toBe(true);
       }
     },
-    { afterGate: true, pass: "pay", vow: "one" },
+    { afterGate: true, pass: "pay", vow: "one", archive: "release" },
   );
   expect(report.completed).toBe(true);
   expect(report.memorial).toBe("rest");
+  await expect(page.locator("#place")).toHaveText("Затопленный архив");
+  await expect(page.locator("#panel-title")).toHaveText("Вниз по течению");
+  await expect(page.locator("#line")).toContainText("серое перо");
   expect(report.viewport).toEqual([320, 568]);
   expect(report.pauses).toBe(1);
   expect(report.feedback.frames).toBeGreaterThan(0);
@@ -360,11 +472,11 @@ test("a guest can take the forest potion and drink it during a turn", async ({
   await expect(page.locator("#item")).toBeDisabled();
   expect(requests).toEqual(["/api/config", "/api/auth/guest"]);
 });
-test("compare, leave and recover weapons, drink a timed potion and finish three duels on a compact phone", async ({
+test("swap weapons and climb the entire castle through five duels and three puzzles on a compact phone", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 568 });
-  const { session } = await enter(page, false, 90);
+  const { session, tap } = await enter(page, false, 90);
   const seen = [];
   const contacts = [];
   const report = await playBellRoute(
@@ -375,6 +487,17 @@ test("compare, leave and recover weapons, drink a timed potion and finish three 
         await page.clock.fastForward(Math.round((Math.min(n, 5) * 1000) / 60));
     },
     async (phase) => {
+      await checkArchivePanel(page, phase, tap);
+      if (phase === "aftermath")
+        await expect(page.locator("#panel-title")).toHaveText(
+          "Хранительница писем",
+        );
+      if (phase === "hound-attack" || phase === "moth-attack")
+        await expect(page.locator("#foe-name")).toHaveText(
+          phase.startsWith("hound") ? "Гончая" : "Шелкопряд",
+        );
+      if (phase === "aligned")
+        await expect(page.locator("#stock")).toHaveText("Солнце 6 · Луна 12");
       if (["pike", "axe-offer", "recover-pike", "axe-retake"].includes(phase)) {
         const axe = "Урон 20–22 · Крит 20% · Приём 44–48";
         const spear = "Урон 18–20 · Крит 12% · Приём 39–43";
@@ -471,7 +594,7 @@ test("compare, leave and recover weapons, drink a timed potion and finish three 
       ).toBe(true);
       seen.push(phase);
     },
-    { pass: "fight", vow: "all" },
+    { pass: "fight", vow: "all", archive: "keep", tower: true },
   );
   expect(seen).toEqual(["sword-attack", "pike-attack", "pike-skill"]);
   expect(contacts).toEqual([
@@ -482,6 +605,15 @@ test("compare, leave and recover weapons, drink a timed potion and finish three 
     "pike-3-finish",
   ]);
   expect(report.memorial).toBe("inscribe");
+  await expect(page.locator("#panel-title")).toHaveText("Первое утро");
+  await expect(page.locator("#line")).toContainText("карта");
+  await expect(page.locator("#place")).toHaveText("Высокая звонница");
+  await tap("#advance");
+  await page.clock.fastForward(75);
+  await expect(page.locator("#joystick")).toBeVisible();
+  expect(await page.evaluate(() => window.readForestTrail().y)).toBeCloseTo(
+    14.1,
+  );
   expect(report.hidden_pike && report.fourth_wick && report.completed).toBe(
     true,
   );
@@ -491,4 +623,145 @@ test("compare, leave and recover weapons, drink a timed potion and finish three 
     report.regen_found,
     report.regen_remaining,
   ]).toEqual(["axe", true, true, 0]);
+});
+
+test("the dressmaker shortcut leads back to the chapel and reveals a single label only at dawn", async ({
+  page,
+}) => {
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (value) => {
+          window.copiedForTest = value;
+        },
+      },
+    });
+  });
+  const { session, tap } = await enter(page, true, 90);
+  const receipts = [];
+  await page.route("**/api/atelier/preview", (route) => {
+    receipts.push(route.request().postDataJSON());
+    if (receipts.length === 1) return route.fulfill({ status: 503, json: {} });
+    return route.fulfill({
+      json: {
+        percent: 20,
+        code: "DEMO-NEW0-20",
+        threads: ["spindle", "seals", "mimic", "cloak", "gift"],
+      },
+    });
+  });
+  await page.evaluate(() => {
+    window.Telegram.WebApp.openLink = (url) => {
+      window.linkForTest = url;
+    };
+  });
+  const required = new Set([
+    "locked",
+    "shears",
+    "other-side",
+    "pattern",
+    "embroidery",
+    "spindle",
+    "pieces",
+    "cloak",
+    "bolt",
+    "loop",
+    "choice-of-eva",
+  ]);
+  await playBellRoute(
+    page,
+    session,
+    async (frames) => {
+      for (let n = frames; n > 0; n -= 5)
+        await page.clock.fastForward(Math.round((Math.min(5, n) * 1000) / 60));
+    },
+    async (phase) => {
+      if (!required.has(phase)) return;
+      required.delete(phase);
+      expect(receipts).toHaveLength(0);
+      await expect(page.locator("#epilogue")).toBeHidden();
+      await expect(page.locator("#collection")).toBeHidden();
+      expect(await page.locator("#chapter").innerText()).not.toMatch(
+        /промо|скидк|DEMO-NEW0|коллекци/i,
+      );
+      const missed = await page
+        .locator("#chapter button:visible")
+        .evaluateAll((buttons) =>
+          buttons
+            .filter((button) => {
+              const r = button.getBoundingClientRect();
+              return (
+                r.height < 43.9 ||
+                r.width < 43.9 ||
+                r.y < 0 ||
+                r.bottom > innerHeight + 0.5 ||
+                !button.contains(
+                  document.elementFromPoint(
+                    r.x + r.width / 2,
+                    r.y + r.height / 2,
+                  ),
+                )
+              );
+            })
+            .map((b) => b.id),
+        );
+      expect(missed, phase).toEqual([]);
+    },
+    {
+      pass: "fight",
+      promise: true,
+      vow: "one",
+      archive: "release",
+      tower: true,
+      weave: true,
+      gift: true,
+    },
+  );
+  expect(required.size).toBe(0);
+  await expect(page.locator("#thread-retry")).toBeVisible();
+  await expect(page.locator("#panel-title")).toHaveText("Голос Евы");
+  await tap("#thread-retry");
+  await checkUnfoldedTag(page, "DEMO-NEW0-20");
+  await expect(page.locator("#thread-percent")).toHaveText("−20%");
+  await expect(page.locator("#thread-code")).toHaveCount(1);
+  expect(receipts[0]).toEqual({
+    events: [
+      "promise",
+      "choir",
+      "key",
+      "mimic",
+      "wave",
+      "thorn",
+      "sun",
+      "atelier",
+      "curtain",
+      "spindle",
+      "cloak",
+      "solo",
+      "bell",
+      "archive",
+      "release",
+      "tower",
+      "gift",
+      "dawn",
+    ],
+  });
+  expect(receipts[1]).toEqual(receipts[0]);
+  await tap("#thread-copy");
+  await expect
+    .poll(() => page.evaluate(() => window.copiedForTest))
+    .toBe("DEMO-NEW0-20");
+  await tap("#collection");
+  await expect
+    .poll(() => page.evaluate(() => window.linkForTest))
+    .toBe("https://example.org/collection");
+  await tap("#advance");
+  await expect(page.locator("#woven-tag")).toBeHidden();
+  await tap("#interact");
+  await expect(page.locator("#thread-percent")).toHaveText("−20%");
+  expect(receipts).toHaveLength(2);
+  expect(errors).toEqual([]);
 });

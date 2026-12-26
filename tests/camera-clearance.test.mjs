@@ -2,9 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   cameraClearance,
+  fitVestryCamera,
+  fitLecternCamera,
   FollowCameraClearance,
 } from "../src/camera-clearance.ts";
-import { OBSTACLES } from "../src/world-layout.ts";
+import { floorHeight, OBSTACLES, VESTRY } from "../src/world-layout.ts";
 const wall = { x: 2, z: 0, hx: 0.2, hz: 4, minY: 0, maxY: 4 };
 test("the follow camera stays on the player side of a wide room wall", () => {
   const f = cameraClearance(
@@ -110,4 +112,94 @@ test("closed doors obstruct the camera, open doors and parallel clear paths do n
     ),
     1,
   );
+});
+
+test("the open vestry lintel never flips or snaps the follow camera in either direction", () => {
+  const solver = new FollowCameraClearance();
+  const open = new Set(["gallery"]);
+  const bounds = { minX: 3.7, maxX: 5.9, maxY: 8.6 };
+  const x = VESTRY.x;
+  for (const sign of [1, -1]) {
+    const yaw = sign === 1 ? 0 : Math.PI;
+    let previous;
+    for (let frame = 0; frame <= 200; frame++) {
+      const z = -60 + sign * (4 - frame * 0.04);
+      const y = floorHeight(x, z);
+      const focus = { x, y: y + 1.55, z };
+      const eye = { x: x + sign * 0.7, y: y + 2.658, z: z + sign * 4.5 };
+      const fitted = fitVestryCamera(
+        { x, y, z },
+        eye,
+        { ...focus },
+        yaw,
+        VESTRY,
+      );
+      assert.ok(fitted);
+      solver.resolve(
+        focus,
+        eye,
+        eye,
+        OBSTACLES,
+        open,
+        bounds,
+        previous ?? eye,
+        true,
+      );
+      assert.ok((eye.z - z) * sign > 0, "camera crossed the pilgrim");
+      assert.equal(cameraClearance(focus, eye, OBSTACLES, open), 1);
+      if (previous) {
+        const delta = Math.hypot(
+          eye.x - previous.x,
+          eye.y - previous.y,
+          eye.z - previous.z,
+        );
+        assert.ok(
+          delta < 0.13,
+          `camera jumped by ${delta} at z=${z}, yaw=${yaw}`,
+        );
+      }
+      previous = eye;
+    }
+  }
+});
+
+test("turning away from the coffer keeps the lens clear of all six candles", () => {
+  const player = { x: VESTRY.x, y: VESTRY.y, z: -63.66 };
+  for (let degree = -180; degree <= 180; degree++) {
+    const eye = { ...player, y: player.y + 2.65 };
+    const yaw = (degree * Math.PI) / 180;
+    fitVestryCamera(player, eye, { ...player }, yaw, VESTRY);
+    assert.ok(
+      eye.z > -66.92 + 0.68 + 0.5,
+      `lens reached the chandelier at ${degree}°`,
+    );
+  }
+});
+
+test("the camera stays in the aisle while reaching for the chapel key", () => {
+  const open = new Set(["chapel"]);
+  const solver = new FollowCameraClearance();
+  for (const z of [-45.7, -45.78, -45.89]) {
+    const y = floorHeight(-3.33, z);
+    let previous;
+    for (let frame = 0; frame <= 85; frame++) {
+      const x = -frame * 0.04;
+      const focus = { x, y: y + 1.55, z };
+      const eye = { x: x + 0.7, y: y + 2.658, z: z + 4.5 };
+      fitLecternCamera({ x, y, z }, eye, 0);
+      solver.resolve(
+        focus,
+        eye,
+        eye,
+        OBSTACLES,
+        open,
+        { minX: -7.1, maxX: 7.1, maxY: Infinity },
+        previous ?? eye,
+        true,
+      );
+      assert.ok(eye.z - z > 1.8, `lectern blocked camera at ${x},${z}`);
+      assert.equal(cameraClearance(focus, eye, OBSTACLES, open), 1);
+      previous = eye;
+    }
+  }
 });
