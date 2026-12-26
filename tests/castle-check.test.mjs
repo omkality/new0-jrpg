@@ -1,0 +1,37 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { CastleCheck, PHASE_NAMES } from "../src/chapter/castle-check.ts";
+test("castle diagnostics retain actual 120 Hz RAF timing through a ten minute run", () => {
+  const check = new CastleCheck();
+  for (let i = 0; i < 72000; i++) check.add(1000 / 120, "forest", "scene");
+  const r = check.result();
+  assert.equal(r.overall.frames, 72000);
+  assert.ok(Math.abs(r.overall.fps - 120) < 0.001);
+  assert.equal(check.liveFps, 120);
+  assert.equal(r.phases.forest.frames, 72000);
+  assert.equal(r.phases.belfry.frames, 0);
+  assert.equal(Object.keys(r.phases).length, 9);
+});
+test("phases partition the rendered frames, reading is excluded, long stalls are not clamped", () => {
+  const check = new CastleCheck();
+  check.add(0, "forest", "scene");
+  check.add(10, "forest", "scene");
+  check.add(1000, "chapel", "idle");
+  check.add(26, "archive", "puzzle");
+  check.add(50, "garden", "hound");
+  check.add(270, "clock", "moth");
+  check.add(16, "belfry", "scene");
+  const r = check.result();
+  assert.deepEqual(Object.keys(r.phases), Object.keys(PHASE_NAMES));
+  assert.equal(r.elapsed_seconds, 1.372);
+  assert.equal(r.overall.seconds, 0.372);
+  assert.equal(r.overall.frames, 5);
+  assert.equal(r.phases.chapel.frames, 0);
+  assert.equal(r.overall.over_25_ms, 3);
+  assert.equal(r.overall.over_50_ms, 1);
+  assert.equal(r.puzzles.over_25_ms, 1);
+  assert.equal(r.hound.frames, 1);
+  assert.equal(r.moth.over_50_ms, 1);
+  assert.equal(r.p99_ms, 270);
+  assert.equal(r.slowest_ms, 270);
+});

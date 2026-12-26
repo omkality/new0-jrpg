@@ -63,7 +63,8 @@ async function enter(page, signed = false, seed = 59, autoplay = false) {
   });
   await page.goto(
     autoplay
-      ? "/index.html?chapter=forest&check=1"
+      ? "/index.html?chapter=forest&check=" +
+          (autoplay === "castle" ? "castle" : "1")
       : "/index.html?chapter=forest&routeProbe=1&seed=" + seed,
   );
   await expect(page.locator("#advance")).toHaveText(
@@ -158,6 +159,49 @@ async function checkArchivePanel(page, phase, tap) {
   if (phase === "aftermath")
     await expect(page.locator("#advance")).toBeEnabled();
 }
+test("castle autoplay excludes Telegram pauses and saves a partial report on lost context", async ({
+  page,
+}) => {
+  const { tap } = await enter(page, true, 90, "castle");
+  const reports = [];
+  await page.route("**/api/diagnostics", async (route) => {
+    reports.push(route.request().postDataJSON());
+    await route.fulfill(
+      reports.length === 1
+        ? { status: 503, json: {} }
+        : { json: { id: "fixture-receipt" } },
+    );
+  });
+  await expect(page.locator("#panel-title")).toContainText("Весь замок");
+  await tap("#advance");
+  await elapse(page, 2400);
+  await expect(page.locator("#auto-live")).toContainText("FPS");
+  await page.evaluate(() => window.telegramTestEvents.get("deactivated")());
+  await page.clock.fastForward(65000);
+  await page.evaluate(() => window.telegramTestEvents.get("activated")());
+  await elapse(page, 800);
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("game-context-lost")),
+  );
+  await expect(page.locator("#retry-report")).toBeVisible();
+  await tap("#retry-report");
+  await expect(page.locator("#auto-save")).toHaveText("Отчёт сохранён");
+  expect(reports).toHaveLength(2);
+  expect(reports[0]).toEqual(reports[1]);
+  expect(reports[0]).toMatchObject({
+    protocol: "portrait-castle-1",
+    completed: false,
+    pauses: 1,
+    context_losses: 1,
+    last_phase: "forest",
+    gift: false,
+  });
+  expect(reports[0].overall.frames).toBeGreaterThan(0);
+  expect(reports[0].elapsed_seconds).toBeLessThan(4);
+  expect(reports[0].slowest_ms).toBeLessThan(500);
+  expect(reports[0].phases.belfry.frames).toBe(0);
+  await expect(page.locator("#advance")).toHaveText("Пройти ещё раз");
+});
 test("portrait autoplay shows the weapon exchange, fights the mimic and retries the same device report", async ({
   page,
 }) => {

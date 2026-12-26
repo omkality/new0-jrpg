@@ -89,6 +89,7 @@
         </svg>
       </button>
     </header>
+    <span id="auto-live" hidden aria-hidden="true"></span>
     <div id="vitals" hidden>
       <div>
         <span>Паломница <b id="hero-hp"></b></span
@@ -101,6 +102,7 @@
     </div>
   </div>
   <section class="panel" aria-labelledby="panel-title">
+    <div id="auto-progress" aria-hidden="true"></div>
     <div id="panel-top">
       <span class="sigil" aria-hidden="true">✦</span
       ><span id="mode-label">Лесная глава</span><span id="stock"></span>
@@ -159,6 +161,20 @@
       <p id="auto-fps"></p>
       <button id="retry-report" hidden>Повторить отправку</button>
     </div>
+    <details id="room-details" hidden>
+      <summary>Замеры по залам и боям</summary>
+      <table>
+        <thead>
+          <tr>
+            <th>Этап</th>
+            <th>FPS</th>
+            <th>P95, мс</th>
+            <th>&gt;50 мс</th>
+          </tr>
+        </thead>
+        <tbody id="room-results"></tbody>
+      </table>
+    </details>
     <div id="collection-row" hidden>
       <a id="collection" target="_blank" rel="noopener noreferrer" hidden
         >К коллекции new0

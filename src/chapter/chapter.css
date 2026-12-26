@@ -365,6 +365,7 @@ h1 {
 }
 #report {
   display: block;
+  min-height: 44px;
   text-align: center;
   padding: 13px 0;
   color: var(--gold);
@@ -915,4 +916,78 @@ h1 {
   #woven-tag {
     animation: none;
   }
+}
+
+/* The readout is confined to the castle benchmark. It never resizes the canvas. */
+#auto-live {
+  position: absolute;
+  top: calc(53px + var(--top));
+  left: calc(14px + var(--left));
+  padding: 4px 7px;
+  color: #e6debf;
+  background: #10161ac7;
+  font-size: 13px;
+  line-height: 1.1;
+  pointer-events: none;
+  text-shadow: 0 1px 2px #090909;
+}
+#auto-progress {
+  display: none;
+}
+#chapter[data-check="castle"] .panel {
+  position: relative;
+}
+#chapter[data-check="castle"]:not([data-measured]) #auto-progress {
+  display: block;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -2px;
+  height: 2px;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: #fbe0a4;
+}
+#chapter[data-measured] .panel {
+  max-height: calc(var(--chapter-height) - var(--top) - 86px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#chapter[data-measured] #line {
+  min-height: 0;
+  font-size: 16px;
+}
+#chapter[data-measured] #auto-save {
+  color: #eddaaa;
+}
+#chapter[data-measured] #advance {
+  width: 100%;
+  margin-top: 6px;
+  background: #ecdfc3;
+  color: #15181b;
+}
+#room-details summary {
+  min-height: 44px;
+  padding-block: 12px;
+  color: var(--bone);
+  border-top: 1px solid #ffffff24;
+  cursor: pointer;
+}
+#room-details table {
+  width: 100%;
+  text-align: right;
+  font-size: 14px;
+  border-collapse: collapse;
+  margin-bottom: 10px;
+}
+#room-details :is(th, td) {
+  padding: 4px 0;
+  border-bottom: 1px solid #ffffff14;
+  font-weight: normal;
+}
+#room-details :is(th, td):first-child {
+  text-align: left;
+}
+#room-details th {
+  color: var(--gold);
 }

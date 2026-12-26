@@ -6,7 +6,11 @@ from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Body as RequestBody
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import atelier, combat
@@ -133,8 +137,7 @@ class DeviceReport(Body):
     frame_cost: FrameCostReport | None = None
 
 
-class PortraitAutoReport(Body):
-    protocol: Literal["portrait-auto-1"]
+class PortraitReport(Body):
     client_revision: str = Field(pattern=r"^[a-f0-9]{16}$")
     asset_revision: str = Field(pattern=r"^[a-f0-9]{16}$")
     platform: str = Field(min_length=1, max_length=32, pattern=r"^[a-zA-Z0-9_-]+$")
@@ -152,6 +155,38 @@ class PortraitAutoReport(Body):
     mimic: FrameMetrics
 
 
+class PortraitAutoReport(PortraitReport):
+    protocol: Literal["portrait-auto-1"]
+
+
+CastlePhase = Literal["forest", "court", "chapel", "atelier", "crypt", "archive", "garden", "clock", "belfry"]
+
+
+class PortraitCastleReport(PortraitReport):
+    protocol: Literal["portrait-castle-1"]
+    overall: FrameMetrics
+    puzzles: FrameMetrics
+    hound: FrameMetrics
+    moth: FrameMetrics
+    # Interrupted runs include empty samples for every unreached area.
+    phases: dict[CastlePhase, FrameMetrics] = Field(min_length=9, max_length=9)
+    last_phase: CastlePhase
+    cloak_sewn: bool
+    gift: bool
+    hound_defeated: bool
+    moth_defeated: bool
+    context_losses: int = Field(ge=0, le=100000)
+    elapsed_seconds: float = Field(ge=0, allow_inf_nan=False)
+    slowest_ms: float = Field(ge=0, allow_inf_nan=False)
+    p99_ms: float = Field(ge=0, allow_inf_nan=False)
+
+
+DiagnosticReport = Annotated[
+    DeviceReport | PortraitAutoReport | PortraitCastleReport,
+    RequestBody(discriminator="protocol"),
+]
+
+
 def create_app(settings=None):
     settings = settings or Settings()
     settings.validate()
@@ -164,6 +199,14 @@ def create_app(settings=None):
 
     app = FastAPI(title="new0 archive", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.db = db
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError):
+        # Don't echo rejected reports. A JSON number such as 1e400 becomes
+        # infinity during decoding and cannot be serialized by the default handler.
+        if request.url.path == "/api/diagnostics":
+            return JSONResponse(status_code=422, content={"detail": "Некорректный отчёт о производительности"})
+        return await request_validation_exception_handler(request, exc)
 
     def current_user(authorization: Annotated[str | None, Header()] = None):
         if not authorization or not authorization.startswith("Bearer ") or len(authorization) > 160:
@@ -306,7 +349,7 @@ def create_app(settings=None):
             return session(c, dict(user))
 
     @app.post("/api/diagnostics")
-    def diagnostic_report(body: DeviceReport | PortraitAutoReport, user=Depends(current_user)):
+    def diagnostic_report(body: DiagnosticReport, user=Depends(current_user)):
         if settings.competition_open:
             raise HTTPException(403, "Автопроверка доступна в демонстрационном режиме")
         now = time.time()

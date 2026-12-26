@@ -6,7 +6,8 @@ import { AtelierScenery } from "./atelier-scenery";
 import { WeaversWing } from "./weavers-wing";
 import { bindEmbroidery, finale } from "./atelier-panel";
 import { TowerScenery } from "./tower-scenery";
-import { floorName, MOTH } from "./tower";
+import { CastleCheck, PHASE_NAMES } from "./castle-check";
+import { floorName, MOTH, HOUND } from "./tower";
 import { TowerCreatures } from "./tower-creatures";
 import markup from "./screen.html?raw";
 import "./chapter.css";
@@ -46,7 +47,55 @@ const routeProbe =
   ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname) &&
   params.has("routeProbe");
 const seed = routeProbe ? params.get("seed") : null;
-const pilot = params.get("check") === "1" ? new ChapterAutoplay() : undefined;
+const check = params.get("check");
+const pilot =
+  check === "castle"
+    ? new ChapterAutoplay("castle")
+    : check === "1"
+      ? new ChapterAutoplay()
+      : undefined;
+const castle = pilot?.mode === "castle" ? new CastleCheck() : undefined;
+const runInfo = el("auto-live");
+let nextReadout = 0;
+let wake: WakeLockSentinel | undefined;
+let acquiring = false;
+async function keepAwake() {
+  if (
+    !castle ||
+    !navigator.wakeLock ||
+    acquiring ||
+    wake ||
+    !started ||
+    paused() ||
+    failed ||
+    reportUrl
+  )
+    return;
+  acquiring = true;
+  try {
+    const lock = await navigator.wakeLock.request("screen");
+    if (paused() || failed || reportUrl) {
+      await lock.release();
+      return;
+    }
+    wake = lock;
+    lock.addEventListener(
+      "release",
+      () => {
+        if (wake === lock) wake = undefined;
+      },
+      { once: true },
+    );
+  } catch {
+    /* Optional in embedded webviews. */
+  } finally {
+    acquiring = false;
+  }
+}
+function releaseScreen() {
+  void wake?.release().catch(() => {});
+  wake = undefined;
+}
 const game = new ForestChapter(
     pilot
       ? PORTRAIT_BENCHMARK_SEED
@@ -160,8 +209,7 @@ function updateReading() {
   }
 }
 function autoplayReport(completed: boolean, controller: ChapterAutoplay) {
-  return {
-    protocol: "portrait-auto-1",
+  const common = {
     client_revision: CLIENT_REVISION,
     asset_revision: ASSET_REVISION,
     platform: tg?.platform || "browser",
@@ -174,15 +222,90 @@ function autoplayReport(completed: boolean, controller: ChapterAutoplay) {
     weapon: game.equipped,
     weapon_swaps: controller.swaps,
     mimic_defeated: game.mimic.hp === 0,
-    regen_used:
-      game.foundRegen && (game.battle?.regenFlasks ?? game.regenFlasks) === 0,
+    regen_used: controller.usedRegen,
     pauses,
     movement: measurements.movement.result(),
     combat: measurements.combat.result(),
     mimic: measurements.mimic.result(),
   };
+  if (!castle) return { protocol: "portrait-auto-1" as const, ...common };
+  return {
+    protocol: "portrait-castle-1" as const,
+    ...common,
+    ...castle.result(),
+    last_phase: controller.phase,
+    cloak_sewn: game.atelier.cloak,
+    gift: game.atelier.gift,
+    hound_defeated: game.hound.hp === 0,
+    moth_defeated: game.moth.hp === 0,
+  };
 }
-let autoReport: ReturnType<typeof autoplayReport> | undefined;
+type AutoReport = ReturnType<typeof autoplayReport>;
+function showCastleReport(
+  data: Extract<AutoReport, { protocol: "portrait-castle-1" }>,
+) {
+  releaseScreen();
+  runInfo.hidden = true;
+  stage.dataset.measured = "true";
+  for (const id of [
+    "collection-row",
+    "epilogue",
+    "credits",
+    "restart",
+    "vitals",
+    "weapon-compare",
+  ])
+    el(id).hidden = true;
+  const { overall, phases, pauses } = data;
+  el("mode-label").textContent = data.completed
+    ? "Путь завершён"
+    : "Замер прерван";
+  el("stock").textContent = PHASE_NAMES[data.last_phase];
+  el("panel-title").textContent = overall.frames
+    ? overall.fps.toFixed(1) + " FPS"
+    : "Нет кадров";
+  el("line").textContent = data.completed
+    ? "Движение " +
+      Math.round(data.movement.fps) +
+      " · Бой " +
+      Math.round(data.combat.fps) +
+      " · Загадки " +
+      Math.round(data.puzzles.fps) +
+      " FPS"
+    : "Маршрут прерван. Сохранены только пройденные этапы.";
+  el("auto-fps").textContent =
+    "P95 " +
+    overall.p95_ms.toFixed(1) +
+    " мс · Кадров дольше 50 мс " +
+    overall.over_50_ms +
+    " · Пауз " +
+    pauses;
+  const rows = el("room-results");
+  function row(name: string, value: typeof overall) {
+    const tr = document.createElement("tr");
+    for (const text of [
+      name,
+      value.frames ? value.fps.toFixed(1) : "—",
+      value.frames ? value.p95_ms.toFixed(1) : "—",
+      String(value.over_50_ms),
+    ]) {
+      const td = document.createElement("td");
+      td.textContent = text;
+      tr.append(td);
+    }
+    rows.append(tr);
+  }
+  for (const id of Object.keys(PHASE_NAMES) as (keyof typeof PHASE_NAMES)[])
+    row(PHASE_NAMES[id], phases[id]);
+  row("Мимик", data.mimic);
+  row("Гончая", data.hound);
+  row("Шелкопряд", data.moth);
+  el("room-details").hidden = false;
+  el("report").setAttribute("download", "new0-castle-fps.json");
+  advance.textContent = "Пройти ещё раз";
+  advance.hidden = advance.disabled = false;
+}
+let autoReport: AutoReport | undefined;
 let uploading = false,
   saved = false;
 async function uploadReport() {
@@ -220,6 +343,8 @@ function setReport(completed = true) {
     el("auto-result").hidden = false;
     el("auto-fps").textContent =
       `Движение ${Math.round(autoReport.movement.fps)} · Бой ${Math.round(autoReport.combat.fps)} · Мимик ${Math.round(autoReport.mimic.fps)} FPS`;
+    if (autoReport.protocol === "portrait-castle-1")
+      showCastleReport(autoReport);
     el("report").hidden = false;
     void uploadReport();
   }
@@ -349,17 +474,70 @@ function show() {
   stage.dataset.screen = screen;
   stage.dataset.quest = game.quest;
   input.enabled = started && trail && !pilot && !paused();
-  drawPanel(game, nearby, notice, !!pilot);
+  drawPanel(game, nearby, notice, !!pilot && !castle);
   el("tailoring").hidden = screen !== "tailoring";
   if (screen === "tailoring")
     drawTailoring(game.atelier.turns, game.atelier.cloak);
   drawFinale();
-  if (screen === "memorial") setReport();
+  if (screen === "memorial" && !castle) setReport();
+  if (castle) {
+    el("report").hidden = el("credits").hidden = true;
+    if (screen === "sunrise") {
+      el("collection-row").hidden =
+        el("restart").hidden =
+        advance.hidden =
+          true;
+    }
+  }
   updateReading();
 }
 function requestFrame() {
   if (!frame && !paused() && !failed && ready && started)
     frame = requestAnimationFrame(tick);
+}
+const puzzles = new Set([
+  "seals",
+  "mirror",
+  "seam",
+  "unstitched",
+  "tailoring",
+  "channels",
+  "flood",
+  "vessels",
+  "dial",
+]);
+function sampleCastle(raw: number, now: number) {
+  if (!castle || !pilot || reportUrl) return;
+  const screen = game.screen;
+  const fighting = screen === "action" || screen === "reply";
+  const active = screen === "trail" || activeBeat() || settling > 0;
+  castle.add(
+    raw,
+    pilot.phase,
+    !active
+      ? "idle"
+      : fighting && game.spec === HOUND
+        ? "hound"
+        : fighting && game.spec === MOTH
+          ? "moth"
+          : puzzles.has(screen)
+            ? "puzzle"
+            : "scene",
+  );
+  if (now >= nextReadout) {
+    const seconds = Math.floor(castle.elapsed / 1000);
+    runInfo.hidden = false;
+    runInfo.textContent =
+      PHASE_NAMES[pilot.phase] +
+      " · " +
+      Math.floor(seconds / 60) +
+      "∶" +
+      String(seconds % 60).padStart(2, "0") +
+      " · " +
+      (active && castle.liveFps ? castle.liveFps + " FPS" : "…");
+    el("auto-progress").style.transform = "scaleX(" + pilot.progress + ")";
+    nextReadout = now + 500;
+  }
 }
 function tick(now: number) {
   frame = 0;
@@ -368,6 +546,7 @@ function tick(now: number) {
   last = now;
   const dt = Math.min(0.1, raw / 1000);
   const wasTrail = game.screen === "trail";
+  sampleCastle(raw, now);
   if (raw && activeBeat()) {
     measurements.feedback.add(raw);
     if (pilot && (game.screen === "action" || game.screen === "reply")) {
@@ -425,6 +604,23 @@ function tick(now: number) {
   if (game.screen === "trail" || activeBeat() || settling > 0 || settleDirty)
     render(dt);
   settling -= dt;
+  if (
+    castle &&
+    pilot &&
+    !pilot.active &&
+    game.screen === "sunrise" &&
+    settling <= 0 &&
+    !reportUrl
+  ) {
+    setReport(
+      game.atelier.gift &&
+        game.atelier.cloak &&
+        game.moth.hp === 0 &&
+        game.hound.hp === 0,
+    );
+    last = 0;
+    return;
+  }
   if (game.screen === "trail" || activeBeat() || settling > 0 || pilot?.active)
     requestFrame();
   else last = 0;
@@ -454,8 +650,15 @@ input.bindAction(interact, interactNow);
 const menuEnabled = () => ready && !failed && !paused() && !pilot;
 const controls: ChapterControls = {
   interact: interactNow,
-  orbit: (dx) => world?.orbit(dx, 0),
+  orbit: (dx, dy = 0) => world?.orbit(dx, dy),
   advance() {
+    if (
+      game.screen === "memorial" ||
+      game.screen === "aftermath" ||
+      (game.screen === "dial" && game.tower.solved) ||
+      (game.screen === "victory" && game.enemy === game.hound)
+    )
+      sound.archive("gate");
     game.advance();
     changed();
   },
@@ -491,60 +694,51 @@ const controls: ChapterControls = {
     }
     changed();
   },
+  rotateCloth(n) {
+    if (game.screen !== "tailoring" || game.atelier.cloak) return;
+    game.rotateCloth(n);
+    sound.fabric(game.atelier.cloak);
+    settling = 0.6;
+    settleDirty = true;
+    changed();
+  },
+  stitch(n) {
+    if (game.screen !== "seam") return;
+    game.stitch(n);
+    if (game.screen === "seam") sound.fabric(false, game.atelier.snag);
+    settling = 0.6;
+    settleDirty = true;
+    changed();
+  },
+  operate(id) {
+    if (!game.operate(id)) return;
+    if (typeof id === "number") {
+      sound.archive("turn");
+    } else if (id === "hint") sound.play("click");
+    else if (id === "release" || id === "keep") sound.archive(id);
+    else {
+      sound.archive(
+        id.startsWith("fill")
+          ? "fill"
+          : id.startsWith("empty")
+            ? "drain"
+            : "pour",
+      );
+      if (game.archive.balanced) sound.archive("balanced");
+    }
+    settling = 1.3;
+    settleDirty = true;
+    changed();
+  },
 };
 bindTailoring((button, n) =>
-  input.bindAction(
-    button,
-    () => {
-      if (game.screen !== "tailoring" || game.atelier.cloak) return;
-      game.rotateCloth(n);
-      sound.fabric(game.atelier.cloak);
-      settling = 0.6;
-      settleDirty = true;
-      changed();
-    },
-    menuEnabled,
-  ),
+  input.bindAction(button, () => controls.rotateCloth(n), menuEnabled),
 );
 bindEmbroidery((button, n) =>
-  input.bindAction(
-    button,
-    () => {
-      if (game.screen !== "seam") return;
-      game.stitch(n);
-      if (game.screen === "seam") sound.fabric(false, game.atelier.snag);
-      settling = 0.6;
-      settleDirty = true;
-      changed();
-    },
-    menuEnabled,
-  ),
+  input.bindAction(button, () => controls.stitch(n), menuEnabled),
 );
 bindArchive((button, id) =>
-  input.bindAction(
-    button,
-    () => {
-      if (!game.operate(id)) return;
-      if (typeof id === "number") {
-        sound.archive("turn");
-      } else if (id === "hint") sound.play("click");
-      else if (id === "release" || id === "keep") sound.archive(id);
-      else {
-        sound.archive(
-          id.startsWith("fill")
-            ? "fill"
-            : id.startsWith("empty")
-              ? "drain"
-              : "pour",
-        );
-        if (game.archive.balanced) sound.archive("balanced");
-      }
-      settling = 1.3;
-      settleDirty = true;
-      changed();
-    },
-    menuEnabled,
-  ),
+  input.bindAction(button, () => controls.operate(id), menuEnabled),
 );
 buildCourtOptions((button, id) =>
   input.bindAction(button, () => controls.select(id), menuEnabled),
@@ -561,25 +755,21 @@ input.bindAction(
 input.bindAction(
   advance,
   () => {
-    if (failed || (pilot && game.screen === "memorial")) {
+    if (failed || (pilot && reportUrl)) {
       location.reload();
       return;
     }
-    if (
-      game.screen === "memorial" ||
-      game.screen === "aftermath" ||
-      (game.screen === "dial" && game.tower.solved) ||
-      (game.screen === "victory" && game.enemy === game.hound)
-    )
-      sound.archive("gate");
-    if (!started) started = true;
-    else game.advance();
-    changed();
+    if (!started) {
+      started = true;
+      void keepAwake();
+      changed();
+    } else controls.advance();
   },
-  () => !paused() && (failed || (ready && (!started || !pilot?.active))),
+  () => !paused() && (failed || (ready && (!started || !pilot || !!reportUrl))),
 );
 function fail(message: string) {
   if (leaving) return;
+  releaseScreen();
   failed = true;
   input.reset();
   input.enabled = false;
@@ -646,12 +836,14 @@ function layout() {
     !pilot &&
     !paused();
   if (paused()) {
+    releaseScreen();
     sound.suspend();
     if (started && !wasPaused) pauses++;
     cancelAnimationFrame(frame);
     frame = 0;
   } else if (world && ready && !failed) {
     sound.resume();
+    void keepAwake();
     world.resize();
     render(0);
     settling = 0.23;
@@ -679,9 +871,15 @@ tg?.onEvent?.("activated", () => {
   interrupted = false;
   layout();
 });
-window.addEventListener("game-context-lost", () =>
-  fail("Графический контекст потерян. Повтори загрузку сцены."),
-);
+window.addEventListener("game-context-lost", () => {
+  if (leaving || failed || (pilot && reportUrl)) return;
+  fail("Графический контекст потерян. Повтори загрузку сцены.");
+  if (castle && started) {
+    castle.contextLosses++;
+    setReport(false);
+    el("line").textContent = "Графический контекст потерян. Замер прерван.";
+  }
+});
 async function boot() {
   let errorText = "Не удалось выполнить вход.";
   try {
@@ -739,6 +937,14 @@ async function boot() {
     if (pilot) {
       el("line").textContent =
         "Паломница найдёт копьё, обменяет оружие у ворот и откроет сундук с мимиком. В конце появится замер FPS.";
+      if (castle) {
+        stage.dataset.check = "castle";
+        el("panel-title").textContent = "Весь замок · Замер FPS";
+        el("mode-label").textContent = "Три главы · Около 9 минут";
+        el("line").textContent =
+          "От леса до рассвета через тайную мастерскую. Держи телефон вертикально и оставь игру открытой до конца.";
+        advance.textContent = "Автопрохождение";
+      }
       el("walk-help").textContent = "Автопрохождение";
       el("joystick").hidden = true;
     }
@@ -763,6 +969,7 @@ sceneResize.observe(canvas);
 const booting = boot();
 window.addEventListener("pagehide", () => {
   leaving = true;
+  releaseScreen();
   cancelAnimationFrame(frame);
   sceneResize.disconnect();
   sound.suspend();
