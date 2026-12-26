@@ -147,6 +147,7 @@ export class CourtScenery {
   private regenBottle = flaskModel(FLASK_COLORS.regeneration);
   private ember = new T.Group();
   private fourth = new T.Group();
+  private archiveGrate = new T.Group();
   private rearGrate = new T.Group();
   private ossuary: OssuaryScenery;
   private lastPress = 0;
@@ -158,7 +159,7 @@ export class CourtScenery {
     this.buildSecrets();
     this.buildGrate(CHOIR_PORTAL, this.grate, true);
     this.buildGrate(REAR_PORTAL, this.rearGrate, true);
-    this.buildGrate(MORTUARY_EXIT, new T.Group(), false);
+    this.buildGrate(MORTUARY_EXIT, this.archiveGrate, true);
     this.ossuary = new OssuaryScenery(
       {
         bronze: this.bronze,
@@ -180,7 +181,8 @@ export class CourtScenery {
     const { z, base, radius } = portal;
     bars.position.set(0, base, z);
     this.root.add(bars);
-    const span = radius - 0.11;
+    const opening = radius - 0.22;
+    const span = opening - 0.12;
     for (let i = -5; i <= 5; i++) {
       const x = (i * span) / 5;
       const top =
@@ -191,22 +193,25 @@ export class CourtScenery {
         new T.ConeGeometry(0.082, 0.23, 4),
         this.rim,
         x,
-        0.1,
+        0.115,
         0,
       );
       foot.rotation.x = Math.PI;
     }
     for (const y of [0.5, 1.65, 2.52])
-      box(bars, this.iron, 0, y, 0.015, span * 2 + 0.15, 0.104, 0.15);
+      box(bars, this.iron, 0, y, 0, opening * 2 + 0.04, 0.104, 0.15);
     batch(bars);
     if (moving) {
       const guides = new T.Group();
       guides.position.set(0, base, z);
       this.root.add(guides);
-      for (const x of [-span, span]) {
-        box(guides, this.iron, x, 1.6, 0.1, 0.15, 3.2, 0.11);
-        for (const y of [0.55, 2.45])
-          box(guides, this.rim, x, y, 0.17, 0.23, 0.13, 0.12);
+      // The bars travel between the guides, clear of the arch moulding.
+      for (const x of [-opening, opening]) {
+        for (const side of [-1, 1]) {
+          box(guides, this.iron, x, 1.6, side * 0.14, 0.125, 3.2, 0.11);
+          for (const y of [0.55, 2.45])
+            box(guides, this.rim, x, y, side * 0.166, 0.15, 0.13, 0.127);
+        }
       }
       batch(guides);
     }
@@ -367,7 +372,7 @@ export class CourtScenery {
       engraved(INSCRIPTION),
       0,
       0.64,
-      0.604,
+      0.609,
     );
     batch(this.clapper);
     batch(this.bell);
@@ -384,19 +389,20 @@ export class CourtScenery {
         box(g, this.iron, x, 0.085, z, 0.17, 0.17, 0.17);
       }
     box(g, this.timber, 0, 0.61, 0, 1.35, 0.15, 0.85);
-    box(g, this.velvet, 0, 0.76, 0, 1.03, 0.15, 0.5);
+    box(g, this.velvet, 0, 0.7375, 0, 1.03, 0.105, 0.5);
     for (const x of [-0.56, 0.56])
-      box(g, this.bronze, x, 0.83, 0, 0.13, 0.34, 0.7);
+      box(g, this.bronze, x, 0.85, 0, 0.13, 0.38, 0.7);
     for (const z of [-0.31, 0.31])
-      box(g, this.bronze, 0, 0.83, z, 1.17, 0.34, 0.09);
-    this.lid.position.set(0, 1.0, -0.34);
+      box(g, this.bronze, 0, 0.85, z, 0.99, 0.38, 0.09);
+    this.lid.position.set(0, 1.04, -0.34);
     g.add(this.lid);
     box(this.lid, this.timber, 0, 0.055, 0.34, 1.24, 0.12, 0.7);
     for (const x of [-0.51, 0, 0.51])
       box(this.lid, this.rim, x, 0.12, 0.34, 0.055, 0.035, 0.71);
     box(this.lid, this.velvet, 0, -0.007, 0.34, 1.02, 0.025, 0.54);
-    this.tongue.position.set(0.49, 0.935, -0.08);
-    this.tongue.rotation.set(0, -0.17, -Math.PI / 2 + 0.04);
+    this.tongue.position.set(0.452, 0.903, -0.08);
+    this.tongue.rotation.set(0, -0.17, -Math.PI / 2);
+    this.tongue.scale.setScalar(0.84);
     g.add(this.tongue);
     bellTongue(this.tongue, this.rim, this.velvet);
     const order: Sign[] = ["thorn", "sun", "wave"];
@@ -405,7 +411,7 @@ export class CourtScenery {
       key.position.set((i - 1) * 0.37, 0.835, 0.38);
       g.add(key);
       box(key, this.rim, 0, 0, 0, 0.32, 0.3, 0.1);
-      mesh(key, new T.PlaneGeometry(0.263, 0.253), engraved([id]), 0, 0, 0.053);
+      mesh(key, new T.PlaneGeometry(0.263, 0.253), engraved([id]), 0, 0, 0.059);
       batch(key);
       this.keys.set(id, key);
     }
@@ -569,7 +575,8 @@ export class CourtScenery {
     this.regenBottle.add(glint);
     a.add(this.regenBottle);
     const taper = new T.Group();
-    taper.position.set(-1.03, 0.665, 0.47);
+    taper.position.set(-1.1, 0.665, 0.36);
+    box(taper, this.timber, 0, -0.055, 0, 0.29, 0.11, 0.26);
     turn(
       taper,
       this.iron,
@@ -611,6 +618,12 @@ export class CourtScenery {
       3.7,
       dt,
     );
+    this.archiveGrate.position.y = T.MathUtils.damp(
+      this.archiveGrate.position.y,
+      MORTUARY_EXIT.base + (game.openDoors.has("archive") ? 3.7 : 0),
+      3.7,
+      dt,
+    );
     this.ossuary.update(dt, game);
     this.stations.visible = Math.abs(game.player.z - BELL.z) < 37;
     this.grave.visible = Math.abs(game.player.z - CAIRN.z) < 30;
@@ -637,11 +650,14 @@ export class CourtScenery {
     );
     this.lid.rotation.x = T.MathUtils.damp(
       this.lid.rotation.x,
-      game.hasClapper ? -1.61 : 0,
+      game.screen === "relic" ? -1.61 : 0,
       5.5,
       dt,
     );
-    this.tongue.visible = !game.hasClapper || game.screen === "relic";
+    this.tongue.visible = game.screen === "relic";
+    // Let the lid clear the rim before presenting the clapper.
+    this.tongue.position.y =
+      0.903 + 0.16 * T.MathUtils.smoothstep(-this.lid.rotation.x, 0.42, 1.55);
     if (game.presses !== this.lastPress) {
       this.lastPress = game.presses;
       this.push = 1;

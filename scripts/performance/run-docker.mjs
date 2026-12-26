@@ -12,6 +12,14 @@ const suite =
 if (!["all", "world", "portrait"].includes(suite)) {
   throw new Error("Expected --suite=world, --suite=portrait or --suite=all");
 }
+const shard = process.env.NEW0_PORTRAIT_SHARD;
+if (shard) {
+  const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(shard);
+  if (suite !== "portrait" || !match || Number(match[1]) > Number(match[2]))
+    throw new Error(
+      "Expected a portrait shard such as 1/4 with --suite=portrait",
+    );
+}
 // The six-run resource benchmark keeps its original deadline. Rendering full
 // portrait routes in software has a separate budget from measuring resources.
 const suiteMinutes = { world: 20.5, portrait: 30, all: 50.5 };
@@ -94,6 +102,8 @@ try {
       "test",
       "--",
       ...(suite === "all" ? [] : ["--project", suite]),
+      // All portrait tests share one file. Split by test, with one worker per container.
+      ...(shard ? ["--fully-parallel", "--shard=" + shard] : []),
       "--global-timeout",
       String(suiteTimeout),
     ],
@@ -156,6 +166,7 @@ console.log(
   JSON.stringify({
     resource_check_only: suite !== "portrait",
     suite,
+    shard,
     container,
     results,
     exit_code: code,

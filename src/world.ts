@@ -2,12 +2,17 @@ import * as THREE from "three";
 import { ConnectedEnvironment, LOCATIONS, type LocationId } from "./locations";
 import { Actor } from "./actor";
 import { Campaign } from "./campaign";
-import type { AreaId } from "./world-layout";
+import { VESTRY, areaAt, type AreaId } from "./world-layout";
 import type { Fighter, GameEvent } from "./game";
 import type { FrameCosts } from "./frame-cost";
 import { Atmosphere } from "./atmosphere";
 import { LevelProps } from "./level-props";
-import { cameraClearance, FollowCameraClearance } from "./camera-clearance";
+import {
+  fitVestryCamera,
+  fitLecternCamera,
+  cameraClearance,
+  FollowCameraClearance,
+} from "./camera-clearance";
 import {
   loadProps,
   modelCacheSize,
@@ -15,6 +20,7 @@ import {
   releaseTexture,
 } from "./asset-store";
 
+import { BladeTrace } from "./chapter/blade-trace";
 import { Blood } from "./chapter/blood";
 import type { Duel } from "./chapter/duel";
 import { dressProcession } from "./chapter/procession";
@@ -60,6 +66,9 @@ export class World {
   private settledCorpses = new WeakSet<object>();
   private corpsePoseTime = new WeakMap<object, number>();
   private blood?: Blood;
+  private trace?: BladeTrace;
+  private impactAge = 1;
+  private impactWeight = 0;
   private impact: THREE.Sprite;
   private impactLife = 0;
   private cameraKick = 0;
@@ -109,6 +118,7 @@ export class World {
     });
     this.environment = new ConnectedEnvironment(
       new THREE.TextureLoader(manager),
+      winterChapter,
     );
     this.atmosphere = new Atmosphere(
       this.environment.localLighting,
@@ -117,7 +127,8 @@ export class World {
     this.scene.add(this.environment.root, this.playerFill, this.player.root);
     if (winterChapter) {
       this.blood = new Blood();
-      this.scene.add(this.blood.mesh);
+      this.trace = new BladeTrace();
+      this.scene.add(this.blood.mesh, this.trace.root);
     }
     const encounters = [...game.enemies.values()];
     for (const spec of encounters)
@@ -240,6 +251,9 @@ export class World {
   event(e: GameEvent) {
     if (e.type !== "hit" && e.type !== "hurt" && e.type !== "block") return;
     if (this.blood && e.type !== "block") {
+      this.impactAge = 0;
+      this.impactWeight =
+        (e.wound ? 0.055 : 0.029) * (e.type === "hit" ? 1 : -1);
       if (e.wound) this.blood.strike(e.x, e.z, e.wound);
       return;
     }
@@ -275,8 +289,13 @@ export class World {
       : this.location === "forest"
         ? 0.1
         : 0.075;
-    const p = duel?.hero ?? this.game.player;
-    this.location = this.game.location;
+    // A distant portrait is a cutaway. Leave the actual player in the archive.
+    const remote =
+      this.winterChapter &&
+      portrait &&
+      Math.abs(portrait.z - this.game.player.z) > 36;
+    const p = remote ? portrait : (duel?.hero ?? this.game.player);
+    this.location = remote ? areaAt(p.z) : this.game.location;
     this.environment.update(
       this.elapsed,
       p,
@@ -289,11 +308,39 @@ export class World {
       spec = LOCATIONS[this.location],
       blend = 1 - Math.exp(-dt * 2.3);
     const air = this.winterChapter ? winterAir[this.location] : undefined;
-    fog.color.lerp(this.fogColor.set(air?.[0] ?? spec.fog), blend);
+    const archive = this.winterChapter && p.z < -102;
+    const rise = archive && p.z < -131;
+    const terrace = rise && p.z > -170;
+    const belfry = rise && p.z < -205;
+    const stair =
+      rise &&
+      ((p.z < -136 && p.z > -148) ||
+        (p.z < -171 && p.z > -184) ||
+        (p.z < -207 && p.z > -215));
+    fog.color.lerp(
+      this.fogColor.set(
+        belfry
+          ? 0xcac0b2
+          : terrace
+            ? 0xa2adb6
+            : rise
+              ? 0x5e5960
+              : archive
+                ? 0x708798
+                : (air?.[0] ?? spec.fog),
+      ),
+      blend,
+    );
     (this.scene.background as THREE.Color).lerp(this.fogColor, blend);
     fog.density = THREE.MathUtils.lerp(
       fog.density,
-      air?.[1] ?? spec.density,
+      belfry
+        ? 0.024
+        : terrace
+          ? 0.037
+          : archive
+            ? 0.035
+            : (air?.[1] ?? spec.density),
       blend,
     );
     if (costs) {
@@ -303,6 +350,7 @@ export class World {
     this.player.root.visible = this.shadows[0].visible =
       !!duel || (!portrait && !view);
     if (this.player.root.visible) this.player.update(dt, p);
+    this.trace?.update(dt, this.player, duel?.hero);
     if (costs) {
       costs.player_cpu_ms = performance.now() - stamp;
       stamp = performance.now();
@@ -323,7 +371,7 @@ export class World {
     const lookUp = Math.max(0, restingPitch - this.pitch);
     this.desiredAim.set(
       p.x - Math.sin(this.yaw) * 0.7,
-      p.y + 1.2 + lookUp * 7.5,
+      p.y + (stair ? 2.32 : archive ? 1.66 : 1.2) + lookUp * 7.5,
       p.z - Math.cos(this.yaw) * 0.7,
     );
     this.desiredPosition.set(
@@ -347,7 +395,13 @@ export class World {
         inspect.z + 0.7,
       );
       this.playerFill.intensity = 1.5;
-    } else this.playerFill.intensity = this.location === "forest" ? 0.7 : 0.42;
+    } else
+      this.playerFill.intensity =
+        this.location === "forest"
+          ? 0.7
+          : this.winterChapter
+            ? 0.42 + 0.82 * THREE.MathUtils.smoothstep(-p.z, 89, 99)
+            : 0.42;
     const alpha = 1 - Math.exp(-dt * 8);
     if (view) {
       this.desiredAim.copy(view.target);
@@ -363,8 +417,20 @@ export class World {
           view.target.y + 1.05,
           view.target.z + 0.85,
         );
-      this.playerFill.intensity = duel ? 3.6 : 1.2;
+      this.playerFill.intensity = duel ? (rise ? 5.3 : 3.6) : 1.2;
     }
+    const following = !view && !inspect;
+    if (following && this.winterChapter)
+      fitLecternCamera(p, this.desiredPosition, this.yaw);
+    const inDoorway =
+      following &&
+      fitVestryCamera(
+        p,
+        this.desiredPosition,
+        this.desiredAim,
+        this.yaw,
+        VESTRY,
+      );
     // Cast from head height so a waist-high chest cannot pull the camera
     // into the hero's shoulder while walking around it.
     this.cameraFocus.set(p.x, p.y + 1.55, p.z);
@@ -373,12 +439,18 @@ export class World {
       p.y > 4.9 && this.location === "chapel" ? 3.7 : -7.1;
     this.cameraBounds.maxX =
       // The east window's 32 cm frame projects into the upper room.
-      p.y > 4.9 && this.location === "chapel" ? 5.9 : 7.1;
+      p.y > 4.9 && this.location === "chapel"
+        ? 5.9
+        : this.winterChapter && p.z < -22 && p.z > -48
+          ? this.game.bounds.maxX - 0.28
+          : 7.1;
     this.cameraBounds.maxY =
       p.y > 4.9 && this.location === "chapel"
         ? 8.6
         : this.location === "crypt"
-          ? 6.35
+          ? rise
+            ? p.y + 10
+            : 6.35
           : Infinity;
     this.cameraSolver.resolve(
       this.cameraFocus,
@@ -388,6 +460,7 @@ export class World {
       this.game.openDoors,
       this.cameraBounds,
       this.position,
+      inDoorway || (following && this.winterChapter),
     );
     if (this.wasInspecting && !inspect && p.mode === "hit") {
       this.aim.copy(this.desiredAim);
@@ -411,8 +484,20 @@ export class World {
         this.game.openDoors,
       ),
     );
-    if (this.position.distanceTo(this.cameraFocus) < 1.6)
+    if (
+      !(following && this.winterChapter) &&
+      this.position.distanceTo(this.cameraFocus) < 1.6
+    )
       this.position.copy(this.desiredPosition);
+    if (
+      following &&
+      this.winterChapter &&
+      this.position.distanceToSquared(this.cameraFocus) < 0.27
+    ) {
+      // The player can deliberately face away from a wall at arm's length.
+      // Keep the view unobstructed without steering the movement stick.
+      this.player.root.visible = this.shadows[0].visible = false;
+    }
     if (portrait) {
       const fall =
         portrait.mode === "dead"
@@ -450,6 +535,15 @@ export class World {
     this.camera.position.y +=
       Math.cos(this.elapsed * 53) * this.cameraKick * 0.45;
     this.camera.lookAt(portrait ? this.cameraFocus : this.aim);
+    this.impactAge += dt;
+    if (duel && this.impactAge < 0.19) {
+      // One short directional impulse and a smaller return, in camera space.
+      const t = this.impactAge / 0.19;
+      const delta =
+        this.impactWeight * Math.sin(t * Math.PI * 2.45) * (1 - t) ** 2;
+      this.camera.translateX(-delta);
+      this.camera.translateY(0.52 * delta);
+    }
     this.blood?.update(dt, this.camera.quaternion);
     if (this.impactLife > 0) {
       this.impactLife -= dt;
@@ -529,6 +623,7 @@ export class World {
   private async release() {
     window.removeEventListener("resize", this.resizeHandler);
     this.canvas.removeEventListener("webglcontextlost", this.contextHandler);
+    this.trace?.dispose();
     this.player.dispose();
     for (const actor of this.actors.values()) actor.dispose();
     this.props.dispose();

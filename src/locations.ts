@@ -142,7 +142,7 @@ export class ConnectedEnvironment {
       scale: number;
     }[],
   };
-  constructor(loader: THREE.TextureLoader) {
+  constructor(loader: THREE.TextureLoader, archive = false) {
     for (const sector of [
       "world",
       "forest",
@@ -251,12 +251,12 @@ export class ConnectedEnvironment {
     this.moonLight.position.set(-9, 18, 8);
     this.bounceLight.position.set(8, 4, -40);
     this.root.add(this.skyLight, this.moonLight, this.bounceLight);
-    this.terrain();
-    this.fortress();
-    this.forest();
-    this.court();
-    this.cathedral();
-    this.crypt();
+    this.terrain(archive);
+    this.fortress(archive);
+    this.forest(archive);
+    this.court(archive);
+    this.cathedral(archive);
+    this.crypt(archive);
     for (const p of ARCH_PORTALS) {
       for (const side of [-1, 1])
         this.box(
@@ -536,7 +536,7 @@ export class ConnectedEnvironment {
       }
     this.batches.clear();
   }
-  private terrain() {
+  private terrain(wing: boolean) {
     const geometry = new THREE.PlaneGeometry(170, 230, 46, 64);
     geometry.rotateX(-Math.PI / 2);
     geometry.translate(0, -0.12, -48);
@@ -545,7 +545,9 @@ export class ConnectedEnvironment {
       const x = p.getX(i),
         z = p.getZ(i),
         support = terrainHeight(x, z);
-      p.setY(i, support);
+      // Excavate the east wing's foundation under the bank at the old perimeter.
+      const underWing = wing && x > 12 && x < 26 && z < -32 && z > -53;
+      p.setY(i, underWing ? Math.min(support, 1.9) : support);
     }
     geometry.computeVertexNormals();
     const terrain = new THREE.MeshStandardMaterial({
@@ -563,21 +565,38 @@ export class ConnectedEnvironment {
         new THREE.DodecahedronGeometry(2 + rand(i + 30) * 4),
         this.wall,
       );
-      rock.position.set(x, -1 + rand(i + 12) * 2, z);
+      const byWing = wing && x > 10 && x < 28 && z < -18 && z > -55;
+      rock.position.set(byWing ? x + 22 : x, -1 + rand(i + 12) * 2, z);
       rock.scale.set(1, 1 + rand(i) * 1.5, 0.8);
       rock.rotation.set(rand(i), i * 0.7, 0.1);
       this.part(rock, "world");
     }
   }
-  private fortress() {
+  private fortress(archive: boolean) {
     for (const side of [-1, 1]) {
-      this.box(3, 7.6, 88, side * 11, 1.5, -61, this.wall);
-      this.box(0.65, 10.5, 85, side * 12.5, 7.5, -61, this.wall);
+      const east = archive && side === 1;
+      if (east) {
+        // Keep both cross passages clear beneath the continuous curtain.
+        for (const [a, b] of [
+          [-17, -23.8],
+          [-28.2, -43.5],
+          [-47.9, -105],
+        ]) {
+          this.box(3, 7.6, a - b, 11, 1.5, (a + b) / 2, this.wall);
+          this.box(0.65, 5.25, a - b, 12.5, 4.875, (a + b) / 2, this.wall);
+        }
+        this.box(0.65, 5.25, 88, 12.5, 10.125, -61, this.wall);
+      } else {
+        this.box(3, 7.6, 88, side * 11, 1.5, -61, this.wall);
+        this.box(0.65, 10.5, 85, side * 12.5, 7.5, -61, this.wall);
+      }
       for (let z = -24; z > -102; z -= 5.2) {
         this.box(1, 1.0, 1, side * 12.5, 13, z, this.stone);
+        if (east && ((z >= -28.5 && z <= -23.5) || (z >= -48.2 && z <= -43.2)))
+          continue;
         this.box(1.4, 5, 1, side * 9.5, 5, z, this.stone);
       }
-      for (const z of [-22, -58, -102]) {
+      for (const z of [east ? -19.95 : -22, -58, -102]) {
         const x = side * (z === -58 ? 14 : 11.5);
         this.cylinder(3.1, 3.8, 18, 20, x, 7.8, z, this.wall);
         this.cylinder(3.5, 3.4, 0.45, 20, x, 16.5, z, this.stone);
@@ -610,17 +629,22 @@ export class ConnectedEnvironment {
       this.arch(x, 2.4, -37.5, 1.9, 2.6, this.wall);
       this.archBacking(x, 2.4, -37, 1.9, 2.6, 2, 4.56, 2.5, "world");
     }
+    if (archive) return; // The portrait route has a walkable interior here.
     // Beyond the last arch: another inhabited-looking volume, never a floating exit.
     this.box(24, 8, 15, 0, 4, -115, this.wall);
     this.box(25, 0.5, 16, 0, 8.3, -115, this.stone);
     for (let x = -10; x <= 10; x += 4)
       this.window(x, 3.5, -107.3, 1.3, 2.6, "world", 0, false);
   }
-  private forest() {
+  private forest(wing: boolean) {
     this.ground(18, 31, 0, 0.01, -1.5, "forest", this.earth);
     this.group("forest").add(
       createForest(
-        TREES,
+        wing
+          ? TREES.map((p) =>
+              p.x > 13 && p.z < -17 ? { x: p.x + 26, z: p.z } : p,
+            )
+          : TREES,
         this.bark,
         this.pattern("leaves"),
         this.pattern("fern"),
@@ -789,7 +813,7 @@ export class ConnectedEnvironment {
       this.part(slab, "forest", 0.79);
     }
   }
-  private court() {
+  private court(wing: boolean) {
     const s = COURT_STAIR,
       tread = (s.foot - s.landing) / s.steps,
       base = -0.45;
@@ -859,11 +883,33 @@ export class ConnectedEnvironment {
       }
     }
     for (const side of [-1, 1]) {
+      if (wing && side === 1) {
+        for (const [a, b] of [
+          [-20, -24],
+          [-28, -42],
+        ]) {
+          this.box(
+            0.45,
+            1.1,
+            a - b,
+            7.6,
+            2.95,
+            (a + b) / 2,
+            this.wall,
+            "roofs",
+          );
+          this.ironFence(7.4, (a + b) / 2, a - b, Math.PI / 2, "roofs", 3.5);
+        }
+        continue;
+      }
       this.box(0.45, 1.1, 22, side * 7.6, 2.95, -31, this.wall, "roofs");
       this.ironFence(side * 7.4, -31, 23, Math.PI / 2, "roofs", 3.5);
     }
-    for (const { x, z } of COURT_COLUMNS)
+    for (const { x, z } of COURT_COLUMNS) {
+      // The east banner pier owns this entire column in the portrait map.
+      if (wing && x > 0 && z === -24) continue;
       this.cylinder(0.28, 0.43, 4.5, 14, x, 4.65, z, this.stone, "roofs");
+    }
     this.box(2.8, 0.55, 1, -4.6, 2.68, -27.5, this.wall, "roofs");
     this.torch(-6.6, 4.3, -23.4, "roofs");
     this.torch(6.6, 4.3, -35, "roofs");
@@ -879,7 +925,7 @@ export class ConnectedEnvironment {
       area: "roofs",
     });
   }
-  private cathedral() {
+  private cathedral(wing: boolean) {
     const sector: Sector = "chapel",
       base = 2.4;
     const farWall = -70;
@@ -893,7 +939,23 @@ export class ConnectedEnvironment {
     );
     // Side walls are built around actual bright apertures rather than a sky image.
     for (const side of [-1, 1]) {
-      this.box(0.45, 2.2, 28, side * 7.7, base + 1.1, -55.6, this.wall, sector);
+      const east = wing && side === 1;
+      if (east) {
+        this.box(0.48, 6.3, 2.1, 7.7, base + 3.15, -42.65, this.wall, sector);
+        this.box(0.48, 6.3, 1.8, 7.7, base + 3.15, -48.6, this.wall, sector);
+        this.box(0.48, 2.2, 20.1, 7.7, base + 1.1, -59.55, this.wall, sector);
+        this.box(0.48, 1.29, 4, 7.7, base + 5.655, -45.7, this.wall, sector);
+      } else
+        this.box(
+          0.45,
+          2.2,
+          28,
+          side * 7.7,
+          base + 1.1,
+          -55.6,
+          this.wall,
+          sector,
+        );
       this.box(
         0.45,
         2.1,
@@ -904,9 +966,11 @@ export class ConnectedEnvironment {
         this.wall,
         sector,
       );
-      for (const z of [-42.5, -50.5, -58.5, -66.5])
-        this.box(0.5, 4.3, 2, side * 7.7, base + 4.35, z, this.wall, sector);
-      for (const z of [-46.5, -54.5, -62.5]) {
+      for (const z of east
+        ? [-50.5, -58.5, -66.5]
+        : [-42.5, -50.5, -58.5, -66.5])
+        this.box(0.5, 4.1, 2, side * 7.7, base + 4.25, z, this.wall, sector);
+      for (const z of east ? [-54.5, -62.5] : [-46.5, -54.5, -62.5]) {
         this.window(
           side * 7.43,
           base + 2.2,
@@ -1009,17 +1073,8 @@ export class ConnectedEnvironment {
     this.ironFence(3.35, -63.5, 8.7, Math.PI / 2, sector, 5.2);
     this.ironFence(6.65, -63.5, 9, Math.PI / 2, sector, 5.2);
     const { x, y, z, width, clearHeight } = VESTRY;
-    const high = 3.8 - clearHeight;
-    this.box(
-      2.2,
-      high,
-      0.27,
-      x,
-      y + clearHeight + high / 2,
-      z,
-      this.wall,
-      sector,
-    );
+    const high = 3.8 - clearHeight - 0.035;
+    this.box(2.2, high, 0.27, x, y + 3.8 - high / 2, z, this.wall, sector);
     this.box(
       2.16,
       0.16,
@@ -1045,10 +1100,10 @@ export class ConnectedEnvironment {
     this.archBacking(5, 5.2, -60.4, 1.14, 1.9, 1.1, 3.8, 0.38, sector);
     this.box(3.6, 0.3, 8, 5, 9, -64, this.dark, sector);
     this.window(6.43, 6.1, -65, 1.3, 2.1, sector, -Math.PI / 2, true);
-    this.chandelier(5, 7.35, -61.9, "chapel");
+    this.chandelier(5, 7.35, -66.92, "chapel");
     this.torch(6.5, 6.5, -61.5, "chapel");
   }
-  private crypt() {
+  private crypt(archive: boolean) {
     const s: Sector = "crypt",
       b = 2.4;
     this.ground(15.5, 27, 0, b, -89.5, s);
@@ -1068,9 +1123,9 @@ export class ConnectedEnvironment {
         "chapel",
       );
     this.box(
-      2 * (passage.x + passage.wallHalf),
+      2 * (passage.x + passage.wallHalf) + 0.05,
       0.38,
-      passage.halfDepth * 2,
+      passage.halfDepth * 2 + 0.04,
       0,
       b + passage.height,
       passage.z,
@@ -1161,7 +1216,7 @@ export class ConnectedEnvironment {
       this.torch(7.3, b + 1.9, z + 1, s);
     }
     this.chandelier(0, b + 2.7, -87, s);
-    this.exitLight(b);
+    if (!archive) this.exitLight(b);
     this.beam({
       x: -1.65,
       y: b + 4.6,
@@ -2076,7 +2131,9 @@ export class ConnectedEnvironment {
     );
     for (const [id, group] of this.sectors)
       group.visible =
-        id === "world" || Math.abs(CENTERS[id as AreaId] - player.z) < 42;
+        id === "world" ||
+        id === area ||
+        Math.abs(CENTERS[id as AreaId] - player.z) < 42;
     for (const b of this.beams)
       b.material.opacity =
         (b.area === area ? 0.12 : 0.045) *

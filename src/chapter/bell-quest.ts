@@ -28,7 +28,7 @@ export const TABLETS = [
     z: -91.1,
     mark: "Перо",
     inscription:
-      "Ива, первый голос. На камне осталась борозда от длинного пера.",
+      "Ева, первый голос. На камне осталась борозда от длинного пера.",
   },
   {
     x: 2.35,
@@ -68,6 +68,9 @@ export type CourtOption =
   | "take"
   | "swap"
   | "uncatch"
+  | "recall"
+  | "gift"
+  | "keepCloak"
   | "takeRegen"
   | "drinkRegen"
   | "drinkHeal"
@@ -76,6 +79,8 @@ export type CourtOption =
   | "promise"
   | "left"
   | "right"
+  | "solar"
+  | "lunar"
   | Memorial;
 
 export function portalBarrier(p: (typeof ARCH_PORTALS)[number]) {

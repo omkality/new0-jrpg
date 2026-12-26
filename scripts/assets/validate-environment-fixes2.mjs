@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checkCoplanarSurfaces } from "./check-coplanar.mjs";
 import { writeFile, mkdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 process.chdir(fileURLToPath(new URL("../../", import.meta.url)));
@@ -43,13 +44,14 @@ globalThis.__ASSET_REVISION__ = "geometry-check";
 globalThis.__CLIENT_REVISION__ = "geometry-check";
 const { ConnectedEnvironment, LOCATIONS } =
   await import("../../src/locations.ts");
-const env = new ConnectedEnvironment({
+const loader = {
   load(_path, ready) {
     const t = new T.Texture();
     ready?.(t);
     return t;
   },
-});
+};
+const env = new ConnectedEnvironment(loader);
 // Trace the actual batched masonry. A ground plane can pass a walking test
 // while exposing empty sky below the landing from the approach camera.
 env.root.updateMatrixWorld(true);
@@ -369,7 +371,272 @@ assert(
   exit && exit.material.opacity > 0.8,
   "Ending threshold does not brighten",
 );
+// Inspect the chapter variant independently. The older route still needs its
+// bright threshold and fortress wall, both of which cover the new passage.
+globalThis.Path2D = class {
+  moveTo() {}
+  lineTo() {}
+  closePath() {}
+};
+const { ArchiveHall } = await import("../../src/chapter/archive-hall.ts");
+const portrait = new ConnectedEnvironment(loader, true);
+const hall = new ArchiveHall();
+portrait.root.add(hall.root);
+portrait.root.updateMatrixWorld(true);
+assert(!portrait.root.getObjectByName("FinalWhiteThreshold"));
+const archiveStone = [];
+portrait.root.traverse((o) => {
+  if (o.isMesh && o.material.isMeshStandardMaterial && !o.material.transparent)
+    archiveStone.push(o);
+});
+structure.set("archive", archiveStone);
+let supportedArchiveSamples = 0;
+for (const x of [-3.6, -1.6, 0, 1.6, 3.6])
+  for (let z = -103.125; z > -133; z -= 0.5) {
+    if (Math.abs(z + 113) < 0.55) continue;
+    const floor = stoneHit("archive", x, 2.58, z, 0, -1, 0, 0.22);
+    assert(
+      floor && Math.abs(floor.point.y - floorHeight(x, z)) < 0.01,
+      `Missing archive causeway at ${x}, ${z}`,
+    );
+    supportedArchiveSamples++;
+  }
+const chapter = { player: { z: -111 }, openDoors: new Set() };
+for (const open of [false, true, false]) {
+  if (open) chapter.openDoors.add("sluice");
+  else chapter.openDoors.clear();
+  hall.update(5.2, chapter);
+  hall.root.updateMatrixWorld(true);
+  for (const side of [-1, 1]) {
+    const throughGate = (x) =>
+      stoneHit("archive", x, 4, -113 + side, 0, 0, -side, 2);
+    assert(throughGate(side * 3), "Gap in the side of the sluice");
+    for (const x of [-1.7, 0, 1.7])
+      assert.equal(
+        !!throughGate(x),
+        !open,
+        "Sluice bars disagree with the lock",
+      );
+    assert(
+      !stoneHit("archive", 0, 4, -107 + side * 4.8, 0, 0, -side, 9.6),
+      "A fortress wall covers the entrance to the archive",
+    );
+  }
+}
+// The same meshes and height sampler as the live chapter, including the two
+// ways across the landings. Inspect every tread at both shoulders and centre.
+const { TowerScenery } = await import("../../src/chapter/tower-scenery.ts");
+const { STAIRS, PORTALS, slabs, castleHeight } =
+  await import("../../src/chapter/tower.ts");
+const ascent = new TowerScenery();
+// Compare the two rooms together to catch overlaps across the bridge portal.
+const checkedPlaneTriangles = checkCoplanarSurfaces({
+  archive: hall.root,
+  tower: ascent.root,
+});
+const movement = {
+  player: { z: -150 },
+  elapsed: 20,
+  tower: { dawn: 0, sun: 0, moon: 3 },
+  openDoors: new Set(),
+  doorOpenedAt: new Map(),
+};
+const towerStone = [...archiveStone];
+ascent.root.traverse((o) => {
+  if (o.isMesh && o.material.isMeshStandardMaterial && !o.material.transparent)
+    towerStone.push(o);
+});
+structure.set("tower", towerStone);
+ascent.root.updateMatrixWorld(true);
+let supportedSteps = 0,
+  supportedLandings = 0;
+function auditSupport(x, z) {
+  const y = castleHeight(x, z);
+  const floor = stoneHit("tower", x, y + 0.12, z, 0, -1, 0, 0.18);
+  assert(
+    floor && Math.abs(floor.point.y - y) < 0.065,
+    `Unsupported tower floor at ${x},${z} expected ${y}, got ${floor?.point.y}`,
+  );
+}
+for (const { x, start, end, width, steps } of STAIRS) {
+  for (let n = 0; n < steps; n++) {
+    const z = start + ((end - start) * (n + 0.5)) / steps;
+    for (const side of [-0.37, 0, 0.37]) {
+      auditSupport(x + side * width, z);
+      supportedSteps++;
+    }
+  }
+}
+for (const { x, start, end } of slabs) {
+  for (let z = start - 0.6; z > end + 0.5; z -= 0.25) {
+    if (z < -225.9) continue;
+    auditSupport(x, z);
+    supportedLandings++;
+  }
+}
+for (const { id, x, z, y, half } of PORTALS) {
+  movement.player.z = z + 1;
+  for (const open of [false, true]) {
+    if (open) movement.openDoors.add(id);
+    ascent.update(0.01, movement);
+    ascent.root.updateMatrixWorld(true);
+    for (const side of [-1, 1]) {
+      const ray = (offset, height) =>
+        stoneHit(
+          "tower",
+          x + offset,
+          y + height,
+          z + side * 0.96,
+          0,
+          0,
+          -side,
+          1.92,
+        );
+      assert.equal(
+        !!ray(0, 1.28),
+        !open,
+        `Gate ${id} does not match collision`,
+      );
+      if (open)
+        for (const offset of [-0.61, 0, 0.61])
+          for (const h of [0.3, 1, 1.78])
+            assert(!ray(offset * half, h), `Blocked ${id} at ${offset},${h}`);
+    }
+  }
+}
+// Probe the physical side corridors as well as their game collision polygons.
+const { WeaversWing } = await import("../../src/chapter/weavers-wing.ts");
+const { AtelierScenery } = await import("../../src/chapter/atelier-scenery.ts");
+const wing = new WeaversWing();
+const atelier = new AtelierScenery();
+const fabric = [...archiveStone];
+for (const room of [wing, atelier]) {
+  room.root.updateMatrixWorld(true);
+  room.root.traverse((o) => {
+    if (
+      o.isMesh &&
+      o.material.isMeshStandardMaterial &&
+      !o.material.transparent
+    )
+      fabric.push(o);
+  });
+}
+structure.set("wing", fabric);
+let wingFloors = 0,
+  wingPassages = 0;
+for (const [x0, x1, z0, z1] of [
+  [7.6, 13.4, -27.1, -24.9],
+  [7.6, 19.1, -46.8, -44.5],
+  [17.9, 20.1, -43.6, -34.65],
+  [14.75, 23.2, -32.95, -22.96],
+  [24.7, 30.8, -30.75, -25.15],
+]) {
+  for (let x = x0; x <= x1; x += 0.61)
+    for (let z = z0; z <= z1; z += 0.53) {
+      const floor = stoneHit("wing", x, 2.52, z, 0, -1, 0, 0.17);
+      assert(
+        floor && Math.abs(floor.point.y - floorHeight(x, z)) < 0.055,
+        `Unsupported atelier floor at ${x},${z}`,
+      );
+      wingFloors++;
+    }
+}
+for (const state of [0, 1, 0]) {
+  atelier.update(0, state, state, state, false);
+  atelier.root.updateMatrixWorld(true);
+  for (const [x, z, dx, dz, id] of [
+    [7.65, -26, 1, 0, "court"],
+    [7.65, -45.7, 1, 0, "chapel"],
+    [13.9, -26, 1, 0, "atelier"],
+    [24, -28, 1, 0, "curtain"],
+    [19, -34, 0, 1, "grille"],
+  ]) {
+    for (const sign of [-1, 1]) {
+      const ray = (off, y) =>
+        stoneHit(
+          "wing",
+          x + dz * off - sign * dx,
+          2.4 + y,
+          z + dx * off - sign * dz,
+          sign * dx,
+          0,
+          sign * dz,
+          2,
+        );
+      if (!state && id !== "court" && id !== "chapel") {
+        assert(
+          [-0.56, -0.27, 0, 0.27, 0.56].some((off) => ray(off, 1.35)),
+          `Missing ${id} closure`,
+        );
+      } else {
+        for (const offset of [-0.78, 0, 0.78])
+          for (const height of [0.25, 1.03, 1.72]) {
+            assert(
+              !ray(offset, height),
+              `Blocked ${id} on side ${sign} at ${offset},${height}`,
+            );
+            wingPassages++;
+          }
+      }
+    }
+  }
+}
+
+// Sample the actual articulated body and wings. A floor-aligned shadow or
+// sparks would make a floating corpse look grounded in a bounding box test.
+const { TowerCreatures } = await import("../../src/chapter/tower-creatures.ts");
+const creatures = new TowerCreatures();
+const vertex = new T.Vector3();
+function lowestVertex(model) {
+  model.root.updateMatrixWorld(true);
+  let min = Infinity;
+  model.root.traverseVisible((part) => {
+    if (!part.isMesh || part.isInstancedMesh || part === model.shade) return;
+    const points = part.geometry.attributes.position;
+    for (let i = 0; i < points.count; i++) {
+      vertex.fromBufferAttribute(points, i).applyMatrix4(part.matrixWorld);
+      min = Math.min(min, vertex.y);
+    }
+  });
+  return min;
+}
+
+let checkedFallPoses = 0;
+for (const name of ["hound", "moth"]) {
+  const model = creatures[name];
+  for (const reaction of [0, 1, 2]) {
+    const f = { mode: "dead", reaction, combo: 1, time: 0 };
+    let lastZ = Infinity;
+    for (let frame = 0; frame <= 84; frame++) {
+      f.time = frame / 60;
+      model.pose(f, f.time + reaction * 0.3, 0);
+      if (name === "moth") {
+        // Local +Z points towards the attacker.
+        const z = model.body.position.z;
+        assert(
+          z <= lastZ + 0.001,
+          `Moth fell towards the attacker at ${f.time}`,
+        );
+        lastZ = z;
+      }
+      const floor = lowestVertex(model);
+      assert(floor > -0.02, `${name} cut through the floor at ${f.time}`);
+      if (f.time >= 1.2) {
+        assert(floor < 0.025, `${name} did not land (${floor})`);
+      }
+      checkedFallPoses++;
+    }
+  }
+}
+
 const report = {
+  checkedFallPoses,
+  wingFloors,
+  wingPassages,
+  supportedSteps,
+  supportedLandings,
+  supportedArchiveSamples,
+  checkedPlaneTriangles,
   solidVestrySamples,
   passageFloorSamples,
   supportedCourtSamples: courtSamples,
