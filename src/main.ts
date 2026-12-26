@@ -29,6 +29,7 @@ declare global {
         initData: string;
         platform?: string;
         version?: string;
+        openLink?(url: string): void;
         ready(): void;
         expand(): void;
         lockOrientation?(): void;

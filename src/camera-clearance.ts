@@ -60,6 +60,7 @@ export class FollowCameraClearance {
     openDoors: ReadonlySet<string>,
     bounds: CameraBounds,
     previous: Position,
+    preserveHeading = false,
   ) {
     const dx = desired.x - focus.x,
       dy = desired.y - focus.y,
@@ -77,7 +78,7 @@ export class FollowCameraClearance {
       output.y - focus.y,
       output.z - focus.z,
     );
-    if (distance >= 1.9) return;
+    if (distance >= 1.9 || preserveHeading) return;
     let best =
       Math.min(1, distance / 2.2) * 10 -
       Math.hypot(
@@ -111,4 +112,63 @@ export class FollowCameraClearance {
       }
     }
   }
+}
+
+// The key sits between two brick returns. As the pilgrim reaches left
+// into the niche, keep the eye in the aisle on the open (right) shoulder.
+// Release the offset on a manual turn or while leaving the alcove.
+export function fitLecternCamera(player: Position, eye: Position, yaw: number) {
+  const x = Math.abs(player.x + 3.4);
+  const z = Math.abs(player.z + 45.7);
+  if (x >= 2.2 || z >= 1.85) return;
+  const u = Math.max(
+    0,
+    Math.min(
+      1,
+      (2.2 - x) / 1.68,
+      (1.85 - z) / 0.96,
+      (Math.cos(yaw) - 0.55) / 0.36,
+    ),
+  );
+  const weight = u * u * (3 - 2 * u);
+  eye.x += Math.max(0, player.x + 1.84 - eye.x) * weight;
+  eye.z -= Math.max(0, eye.z - player.z - 2.28) * weight;
+}
+
+// A low lintel has to clear the whole boom, including the lagging eye on
+// the way out. Start lowering on the stairs, before either end crosses it.
+export function fitVestryCamera(
+  player: Position,
+  eye: Position,
+  aim: Position,
+  yaw: number,
+  door: Position & { clearHeight: number },
+) {
+  if (player.y < door.y - 1.65 || Math.abs(player.x - door.x) > 1.85)
+    return false;
+  const distance = Math.abs(player.z - door.z);
+  const u = Math.max(0, Math.min(1, (6.6 - distance) / 2.45));
+  if (!u) return false;
+  const mix = u * u * (3 - 2 * u);
+  // Keep the eye on the requested side of the hero even while turning
+  // sideways in the narrow room. Shorten the boom instead of switching sides.
+  const dx = Math.sin(yaw),
+    dz = Math.cos(yaw);
+  // During the return turn keep the eye in front of the nearest candle
+  // on the chandelier over the coffer, even before the hero takes a step.
+  const inside = Math.max(0, Math.min(1, door.z - player.z - 0.74));
+  const turnBack = inside * inside * (3 - 2 * inside);
+  const length =
+    3.14 - 1.74 * dx * dx - 1.17 * turnBack * Math.max(0, -dz) ** 4;
+  const shoulder = 0.19;
+  const x = player.x + dx * length + dz * shoulder;
+  eye.x += (x - eye.x) * mix;
+  eye.z += (player.z + dz * length - dx * shoulder - eye.z) * mix;
+  eye.y += (Math.min(eye.y, door.y + door.clearHeight - 0.34) - eye.y) * mix;
+  // Once clear of the arch, rise gently on a player-directed side
+  // orbit. This keeps both shoulders in frame against the small side walls.
+  const side = turnBack * (dx ** 4 + 0.63 * Math.max(0, -dz) ** 2);
+  eye.y += (door.y + 3.03 - eye.y) * side;
+  aim.y -= 0.14 * mix;
+  return true;
 }

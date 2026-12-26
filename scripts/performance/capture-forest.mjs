@@ -20,9 +20,30 @@ const local = new URL(url);
 if (!["localhost", "127.0.0.1", "[::1]"].includes(local.hostname))
   throw new Error("Use a local preview for recording");
 local.searchParams.set("routeProbe", "1");
+const weave = process.env.NEW0_ATELIER === "1",
+  gift = process.env.NEW0_GIFT === "1",
+  recall = process.env.NEW0_RECALL === "1";
+const tower = process.env.NEW0_CASTLE === "1";
+const endingOnly = tower && process.env.NEW0_FINAL_ONLY === "1";
+const promise = gift || process.env.NEW0_PROMISE === "1";
+if (
+  gift &&
+  (!tower ||
+    !weave ||
+    pass !== "fight" ||
+    process.env.NEW0_SKIP_CLOAK === "1" ||
+    vow !== "one" ||
+    process.env.NEW0_ARCHIVE !== "release")
+)
+  throw Error(
+    "The special ending needs the atelier, one toll and a released letter",
+  );
+const archive = process.env.NEW0_ARCHIVE || (tower ? "keep" : undefined);
+if (archive && !["release", "keep"].includes(archive))
+  throw new Error("Expected release or keep");
 const fps = 60,
   sampleRate = 24000,
-  audioSeconds = 240,
+  audioSeconds = weave ? 585 : tower ? 440 : archive ? 305 : 240,
   output = resolve(destination),
   folder = dirname(output);
 const stills = process.env.NEW0_ROUTE_STILLS,
@@ -34,9 +55,12 @@ const video = stem + ".mp4",
   audio = stem + ".wav",
   movie = stem + "-mux.mp4";
 const browser = await chromium.launch({
-  channel: "chrome",
+  channel: process.env.NEW0_CHROMIUM === "1" ? "chromium" : "chrome",
   headless: true,
-  args: ["--enable-unsafe-swiftshader"],
+  args: [
+    "--enable-unsafe-swiftshader",
+    ...(tower ? ["--disable-gpu-vsync", "--disable-frame-rate-limit"] : []),
+  ],
 });
 function encode(args, pipe = false) {
   const proc = spawn(
@@ -53,7 +77,7 @@ function encode(args, pipe = false) {
   if (pipe) proc.stdin.on("error", () => {});
   return { proc, done };
 }
-async function exportSound(page, frames) {
+async function exportSound(page, frames, firstFrame) {
   await page.evaluate(async () => {
     window.recordedBellSamples = (
       await window.recordedBellContext.startRendering()
@@ -85,7 +109,7 @@ async function exportSound(page, frames) {
           );
           return btoa(String.fromCharCode(...new Uint8Array(pcm.buffer)));
         },
-        [off, Math.min(16_384, n - off)],
+        [off + (firstFrame * sampleRate) / fps, Math.min(16_384, n - off)],
       );
       await f.write(Buffer.from(data, "base64"));
     }
@@ -97,10 +121,13 @@ let encoder;
 try {
   const page = await browser.newPage({
     viewport: { width: 390, height: 720 },
-    deviceScaleFactor: 1,
+    deviceScaleFactor: archive && !verify ? 2 : 1,
     hasTouch: true,
     isMobile: true,
   });
+  await page.route("https://telegram.org/**", (route) =>
+    route.fulfill({ contentType: "application/javascript", body: "" }),
+  );
   const errors = [];
   page.on("pageerror", (e) => {
     errors.push(e.message);
@@ -122,12 +149,25 @@ try {
         return id;
       };
       window.cancelAnimationFrame = (id) => pending.delete(id);
-      window.captureForestFrame = () => {
-        frames++;
-        clock += 1000 / fps;
+      const animClock = new WeakMap();
+      window.captureForestFrame = (step = 1) => {
+        frames += step;
+        clock += (1000 * step) / fps;
         const batch = [...pending.values()];
         pending.clear();
         for (const cb of batch) cb(clock);
+        // Keep embroidery transitions and the delayed label reveal in sync
+        // with game time even during faster-than-real-time verification.
+        const panel = document.querySelector("#chapter")?.dataset.screen;
+        if (panel === "sunrise" || panel === "tailoring") {
+          for (const anim of document.getAnimations()) {
+            if (!animClock.has(anim)) {
+              animClock.set(anim, clock);
+              anim.pause();
+            }
+            anim.currentTime = clock - animClock.get(anim);
+          }
+        }
       };
       const ctx = new OfflineAudioContext(
         1,
@@ -160,21 +200,29 @@ try {
         "-c:v",
         "libx264",
         "-preset",
-        "medium",
+        tower ? "veryfast" : "medium",
         "-crf",
-        "18",
+        tower ? "20" : "18",
         "-pix_fmt",
         "yuv420p",
         video,
       ],
       true,
     );
-  let frame = 0;
+  let frame = 0,
+    firstFrame = 0,
+    recording = !endingOnly && (tower || !archive);
   async function advance(count) {
-    if (verify) {
-      await page.evaluate((n) => {
-        for (let i = 0; i < n; i++) window.captureForestFrame();
-      }, count);
+    if (verify || !recording) {
+      // Only group ticks on the approach before the selected cut. A normal
+      // verification still checks all 60 simulation frames each second.
+      await page.evaluate(
+        ([n, step]) => {
+          for (let i = 0; i < n; i += step)
+            window.captureForestFrame(Math.min(step, n - i));
+        },
+        [count, recording ? 1 : 5],
+      );
       frame += count;
       return;
     }
@@ -182,6 +230,9 @@ try {
       await page.evaluate(() => window.captureForestFrame());
       const { data } = await session.send("Page.captureScreenshot", {
         format: "jpeg",
+        ...(archive
+          ? { clip: { x: 0, y: 0, width: 390, height: 720, scale: 2 } }
+          : {}),
         quality: 96,
         fromSurface: true,
         optimizeForSpeed: true,
@@ -196,13 +247,36 @@ try {
   }
   const marks = {};
   async function mark(id) {
-    marks[id] = Number((frame / fps).toFixed(2));
+    if ((!tower && id === "archive-start") || (endingOnly && id === "belfry")) {
+      recording = true;
+      firstFrame = frame;
+    }
+    if (!recording) return;
+    if (id === "label") {
+      const check = await page.evaluate(() => ({
+        shown: !document.querySelector("#woven-tag").hidden,
+        percent: document.querySelector("#thread-percent").textContent,
+        code: document.querySelector("#thread-code").textContent,
+        shop: document.querySelector("#collection").href,
+        failed: !document.querySelector("#thread-retry").hidden,
+      }));
+      console.log("receipt", check);
+      if (check.failed || !check.shop) throw Error("Missing ending result");
+    }
+    marks[id] = Number(((frame - firstFrame) / fps).toFixed(2));
     if (stills) await page.screenshot({ path: join(stills, id + ".png") });
     console.log(id, marks[id]);
   }
   const report = await playBellRoute(page, session, advance, mark, {
     pass,
     vow,
+    archive,
+    tower,
+    weave,
+    gift,
+    recall,
+    ...(promise ? { promise: true } : {}),
+    ...(process.env.NEW0_SKIP_CLOAK === "1" ? { sew: false } : {}),
     inspectStairs: verify && process.env.NEW0_VERIFY_COURT === "1",
   });
   if (errors.length) throw new Error(errors.join("\n"));
@@ -212,7 +286,7 @@ try {
     if (err) throw err;
     if (frame / fps > audioSeconds)
       throw new Error("Offline audio length exceeded");
-    await exportSound(page, frame);
+    await exportSound(page, frame - firstFrame, firstFrame);
     const mux = encode([
       "-i",
       video,
@@ -220,6 +294,9 @@ try {
       audio,
       "-c:v",
       "copy",
+      ...(archive
+        ? ["-af", "volume=9dB,alimiter=limit=0.82:level=0:latency=1"]
+        : []),
       "-c:a",
       "aac",
       "-b:a",
@@ -236,7 +313,7 @@ try {
   console.log(
     JSON.stringify({
       output: verify ? null : output,
-      frames: frame,
+      frames: frame - firstFrame,
       fps,
       marks,
       report,

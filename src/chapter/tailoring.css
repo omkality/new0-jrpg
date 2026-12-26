@@ -1,0 +1,157 @@
+#tailoring {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+  padding: calc(44px + var(--top)) max(12px, var(--right)) 10px
+    max(12px, var(--left));
+  background: radial-gradient(ellipse, #15131822 16%, #07070b94);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.cloth-frame {
+  position: relative;
+  display: grid;
+  grid-template: repeat(2, 1fr) / repeat(2, 1fr);
+  width: min(97cqw, 96cqh, 402px);
+  aspect-ratio: 1;
+  background: #171215;
+  border: 2px solid #392327;
+  box-shadow:
+    0 10px 24px #000b,
+    0 0 0 1px #cfab69,
+    0 0 0 4px #40282a,
+    0 0 0 5px #916740;
+}
+.cloth-source {
+  position: absolute;
+  pointer-events: none;
+}
+#tailoring button {
+  display: block;
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  overflow: hidden;
+  outline-offset: -4px;
+}
+#tailoring button svg {
+  display: block;
+  position: absolute;
+  pointer-events: none;
+}
+.cloth-swatch {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(var(--turn, 0deg));
+  transition: transform 260ms cubic-bezier(0.27, 0.65, 0.26, 1);
+}
+#tailoring button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-shadow:
+    inset 0 0 0 2px #150f13,
+    inset 0 0 0 3px #c09961,
+    inset 0 0 10px 3px #06030590;
+  transition: opacity 0.28s 0.24s;
+}
+#tailoring button:active:enabled::after {
+  background: #ffdf8d26;
+}
+.cloth-marker {
+  width: 19%;
+  height: 19%;
+  transition: opacity 0.2s;
+}
+#cloth-0 .cloth-marker {
+  left: 5%;
+  top: 5%;
+}
+#cloth-1 .cloth-marker {
+  right: 5%;
+  top: 5%;
+}
+#cloth-2 .cloth-marker {
+  left: 5%;
+  bottom: 5%;
+}
+#cloth-3 .cloth-marker {
+  right: 5%;
+  bottom: 5%;
+}
+#tailoring.tailored button::after,
+.tailored .cloth-marker {
+  opacity: 0;
+}
+.cloth-thread {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+.cloth-thread text {
+  opacity: 0;
+}
+.tailored .cloth-thread text {
+  opacity: 1;
+  transition: opacity 0.32s 0.74s;
+}
+.cloth-thread path,
+.cloth-glint {
+  opacity: 0;
+}
+.tailored .cloth-thread path {
+  animation: tail-stitch 0.67s 0.26s both;
+}
+.tailored .cloth-glint {
+  transform-origin: center;
+  transform-box: fill-box;
+  animation: tail-shine 0.68s 0.64s both;
+}
+@keyframes tail-stitch {
+  from {
+    clip-path: inset(49.9%);
+    opacity: 1;
+  }
+  68% {
+    clip-path: inset(0);
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    clip-path: inset(0);
+  }
+}
+@keyframes tail-shine {
+  0%,
+  100% {
+    opacity: 0;
+    scale: 0.06;
+  }
+  42% {
+    opacity: 1;
+    scale: 1;
+    filter: drop-shadow(0 0 0.11px #ffcd7a);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cloth-swatch,
+  .tailored .cloth-thread text,
+  #tailoring button::after,
+  .cloth-marker {
+    transition: none;
+  }
+  .tailored .cloth-thread path,
+  .tailored .cloth-glint {
+    animation: none;
+  }
+}

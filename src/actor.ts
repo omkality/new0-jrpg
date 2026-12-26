@@ -439,6 +439,20 @@ export class Actor {
       s.dropped = false;
     }
   }
+  // Centre of the outer steel edge in props-v7 model coordinates. Walk
+  // through the actual mount so the grip shift, twist and posed wrist apply.
+  bladeTip(out: THREE.Vector3) {
+    const s = this.active;
+    if (!s || s.dropped || !s.weapon.visible || !s.hand) return false;
+    const model = s.weapon.children[0];
+    if (!model) return false;
+    if (s.weapon === s.weapons.get("axe")) out.set(0.32172, 0.84225, 0);
+    else if (s.weapon === s.weapons.get("spear")) out.set(0, 1.48, 0);
+    else if (s.weapon === s.weapons.get("sword")) out.set(0, 1.08, 0);
+    else return false;
+    model.localToWorld(out);
+    return true;
+  }
   reset() {
     for (const s of this.states.values()) {
       s.mixer.stopAllAction();

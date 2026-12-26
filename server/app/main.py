@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import combat
+from . import atelier, combat
 from .auth import AuthError, validate_init_data
 from .config import Settings
 from .db import Database, encode
@@ -34,6 +34,16 @@ class Action(Command):
 
 class SecretAnswer(Command):
     answer: str = Field(min_length=1, max_length=32)
+
+
+class AtelierPreview(Body):
+    events: list[atelier.Event] = Field(min_length=8, max_length=256)
+
+
+class AtelierResult(Body):
+    percent: Literal[0, 5, 10, 15, 20]
+    code: str | None
+    threads: list[atelier.Thread]
 
 
 class ResourceMetrics(Body):
@@ -266,6 +276,17 @@ def create_app(settings=None):
                 "tie": "shared_place",
             },
         }
+
+    @app.post("/api/atelier/preview")
+    def atelier_preview(body: AtelierPreview) -> AtelierResult:
+        if settings.competition_open:
+            raise HTTPException(403, "Образец награды доступен только в демонстрационном режиме")
+        try:
+            percent, threads = atelier.preview(body.events)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        code = f"DEMO-NEW0-{percent:02d}" if percent else None
+        return AtelierResult(percent=percent, code=code, threads=threads)
 
     @app.post("/api/auth/telegram")
     def telegram_login(body: Login):

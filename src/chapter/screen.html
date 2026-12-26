@@ -1,6 +1,84 @@
 <main id="chapter" aria-label="Лес у Чёрных ворот">
   <div class="scene">
     <canvas id="world" aria-label="Тропа в лесу у Чёрных ворот"></canvas>
+    <div id="sluice-board" hidden>
+      <div id="sluice-frame">
+        <svg class="spring" aria-hidden="true" viewBox="0 0 36 42">
+          <path d="M18 42V25" />
+          <path d="M18 2Q5 17 10 23Q18 32 26 23Q31 17 18 2Z" />
+        </svg>
+        <div id="disks" role="group" aria-label="Диски шлюза"></div>
+        <svg class="outlet" aria-hidden="true" viewBox="0 0 36 42">
+          <path d="M18 0V24" />
+          <path d="M4 20Q18 41 32 20Z M18 29V36M9 37H27" />
+        </svg>
+      </div>
+    </div>
+    <div id="tailoring" hidden></div>
+    <div id="embroidery" hidden>
+      <div id="hoop" role="group" aria-label="Пяльцы с пятью ушками">
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <circle
+            cx="50"
+            cy="50"
+            r="48.6"
+            fill="none"
+            stroke="#ad8059"
+            stroke-width="1.8"
+          />
+          <circle
+            cx="50"
+            cy="50"
+            r="45"
+            fill="none"
+            stroke="#caab7d"
+            stroke-width=".6"
+            stroke-dasharray=".8 1.8"
+          />
+          <circle
+            cx="50"
+            cy="50"
+            r="36.8"
+            fill="none"
+            stroke="#b09a72"
+            stroke-width=".4"
+          />
+          <path d="M47 25l3 -4 3 4 -3 4ZM46 51l4 -6 4 6 -4 6Z" fill="#bc9261" />
+          <path
+            d="M31 29Q23 50 44 66L50 71L56 66Q77 50 69 29 M50 71V56 M50 46V30 M37 34l13 9 13-9 M50 63l-16 -14 M50 63l16 -14"
+            fill="none"
+            stroke="#987555"
+            stroke-width=".8"
+          />
+          <polyline
+            id="thread"
+            fill="none"
+            stroke="#fa4f4a"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="1.28"
+          />
+        </svg>
+      </div>
+    </div>
+    <div id="epilogue" hidden>
+      <section id="woven-tag" aria-label="Бирка new0" aria-live="polite" hidden>
+        <div class="tag-top">
+          <span class="wordmark">new0</span
+          ><strong id="thread-percent"></strong>
+        </div>
+        <ul id="thread-list"></ul>
+        <div class="tag-code">
+          <span id="thread-code"></span
+          ><button id="thread-copy">Копировать</button>
+        </div>
+        <p>Демокод · В магазине не действует</p>
+      </section>
+      <button id="thread-retry" hidden>
+        Не удалось прочитать бирку. Повторить
+      </button>
+    </div>
+    <div id="mist" aria-hidden="true"></div>
     <header>
       <span class="wordmark">new0</span><span id="place">Чёрные ворота</span>
       <button id="sound" aria-label="Звук" aria-pressed="false">
@@ -68,12 +146,35 @@
       </button>
     </div>
     <div id="court-options" hidden></div>
+    <div id="measures" hidden>
+      <span id="big-level"></span><span id="small-level"></span>
+    </div>
+    <div id="fates" hidden>
+      <button id="release">Пустить по воде</button>
+      <button id="keep">Взять с собой</button>
+    </div>
+    <button id="hint" hidden>Подсказка</button>
     <div id="auto-result" hidden role="status">
       <strong id="auto-save"></strong>
       <p id="auto-fps"></p>
       <button id="retry-report" hidden>Повторить отправку</button>
     </div>
+    <div id="collection-row" hidden>
+      <a id="collection" target="_blank" rel="noopener noreferrer" hidden
+        >К коллекции new0
+        <svg
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
+          aria-hidden="true"
+        >
+          <path d="M4 16L16 4M5 4H16V15" />
+        </svg>
+      </a>
+    </div>
     <button id="advance" class="primary" disabled>Подключение…</button>
+    <button id="restart" hidden>Начать заново</button>
     <a id="report" hidden download="new0-forest-report.json">Сохранить замер</a>
     <details id="credits"><summary>Авторы и лицензии</summary></details>
   </section>

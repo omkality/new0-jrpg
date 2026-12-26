@@ -714,7 +714,8 @@ test("potion is found on the trail and a lost attempt restores the pre-fight che
   assert.equal(g.screen, "choice");
 });
 
-for (const [pass, vow] of [
+for (const [pass, vow, promise = false] of [
+  ["pay", "one", true],
   ["pay", "one"],
   ["pay", "all"],
   ["fight", "one"],
@@ -725,16 +726,24 @@ for (const [pass, vow] of [
       pass +
       " and " +
       vow +
-      " reaches the memorial beyond the bell",
+      (promise ? " after the promise" : " after a duel") +
+      " reaches the archive epilogue",
     () => {
       const g = new ForestChapter(59);
       const use = (pattern) => {
         assert.match(g.nearby, pattern);
         g.interact();
       };
-      meet(g);
-      for (const command of ["attack", "attack", "skill", "attack"])
-        choose(g, command);
+      if (promise) {
+        walk(g, 1.5, 4.35);
+        use(/Заговорить/);
+        g.select("name");
+        g.select("promise");
+      } else {
+        meet(g);
+        for (const command of ["attack", "attack", "skill", "attack"])
+          choose(g, command);
+      }
       g.advance();
       walk(g, -2.8, 2.32);
       use(/ключ/);
@@ -846,6 +855,93 @@ for (const [pass, vow] of [
       g.select(decision === "rest" ? "inscribe" : "rest");
       assert.equal(g.memorial, decision);
       assert.equal(g.screen, "memorial");
+      assert.ok(!g.openDoors.has("archive"));
+      g.advance();
+      assert.ok(g.openDoors.has("archive"));
+      walk(g, 3.68, -88.95);
+      walk(g, 3.68, -92.15);
+      walk(g, 0, -98.6);
+      walk(g, 0, -104.2);
+      walk(g, -1.92, -107.48);
+      use(/шлюз/);
+      assert.ok(g.operate("hint"));
+      assert.ok(g.operate(1));
+      assert.ok(!g.operate(1));
+      g.advance();
+      assert.equal(g.screen, "channels");
+      settle(g);
+      g.advance();
+      use(/шлюз/);
+      assert.equal(g.archive.turns[1], 1);
+      for (const i of [2, 5, 4, 3, 6, 7, 8]) {
+        assert.ok(g.operate(i));
+        settle(g);
+      }
+      assert.equal(g.screen, "flood");
+      settle(g);
+      assert.equal(g.screen, "trail");
+      assert.ok(g.openDoors.has("sluice"));
+      walk(g, 0, -107.44);
+      walk(g, 0, -114.4);
+      walk(g, 0, -127.04);
+      use(/купель/);
+      assert.equal(g.screen, "trail");
+      walk(g, 0, -117.4);
+      walk(g, 1.95, -117.38);
+      use(/воду/);
+      assert.ok(!g.operate("emptyLarge"));
+      assert.ok(!g.operate("keep"));
+      const sequence =
+        pass === "fight"
+          ? [
+              "fillLarge",
+              "pourLarge",
+              "emptySmall",
+              "pourLarge",
+              "fillLarge",
+              "pourLarge",
+            ]
+          : [
+              "fillSmall",
+              "pourSmall",
+              "fillSmall",
+              "pourSmall",
+              "emptyLarge",
+              "pourSmall",
+              "fillSmall",
+              "pourSmall",
+            ];
+      for (const id of sequence) {
+        assert.ok(g.operate(id));
+        assert.ok(!g.operate("emptyLarge"));
+        settle(g);
+        if (g.archive.pourIndex === 2) {
+          const { large, small } = g.archive;
+          g.advance();
+          use(/воду/);
+          assert.deepEqual([g.archive.large, g.archive.small], [large, small]);
+        }
+      }
+      assert.equal(g.archive.large, 4);
+      assert.equal(g.archive.pourIndex, sequence.length);
+      assert.ok(!g.operate("emptyLarge"));
+      g.advance();
+      walk(g, 0, -117.4);
+      walk(g, 0, -127.04);
+      use(/письмо/);
+      g.advance();
+      use(/письмо/);
+      const fate = pass === "fight" ? "keep" : "release";
+      assert.ok(g.operate(fate));
+      assert.equal(g.forestVision, false);
+      for (let i = 0; i < 260; i++) g.update(1 / 60, rest);
+      assert.equal(g.archive.busy, 0);
+      assert.equal(g.forestVision, promise && fate === "release");
+      assert.ok(g.player.z < -126, "The cutaway must not move the pilgrim");
+      assert.ok(!g.operate(fate === "keep" ? "release" : "keep"));
+      assert.equal(g.archive.fate, fate);
+      assert.equal(g.screen, "aftermath");
+      assert.equal(g.memorial, decision);
     },
   );
 }

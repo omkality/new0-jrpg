@@ -1,11 +1,23 @@
 /// <reference types="vite/client" />
+import { EvaCloak } from "./eva-cloak";
+import { DAWN_TIME } from "./tower";
+import { bindTailoring, drawTailoring } from "./tailoring-panel";
+import { AtelierScenery } from "./atelier-scenery";
+import { WeaversWing } from "./weavers-wing";
+import { bindEmbroidery, finale } from "./atelier-panel";
+import { TowerScenery } from "./tower-scenery";
+import { floorName, MOTH } from "./tower";
+import { TowerCreatures } from "./tower-creatures";
 import markup from "./screen.html?raw";
 import "./chapter.css";
+import { bindArchive, animateArchive } from "./archive-panel";
+import { ArchiveScenery } from "./archive-scenery";
 import { API } from "../api";
 import { Sound } from "../audio";
 import { ASSET_REVISION, CLIENT_REVISION } from "../assets";
 import { FrameSamples } from "../device-check";
 import { Input } from "../input";
+import { ATTACKS } from "../game";
 import { World } from "../world";
 import { el, btn, commands, drawPanel, buildCourtOptions } from "./panel";
 import { CourtScenery } from "./court-scenery";
@@ -45,6 +57,7 @@ const game = new ForestChapter(
   input = new Input();
 const sound = new Sound(false);
 const api = new API();
+const drawFinale = finale(api, game);
 let stepDistance = 0;
 const tg = window.Telegram?.WebApp?.initData
   ? window.Telegram.WebApp
@@ -60,7 +73,13 @@ const measurements = {
   mimic: new FrameSamples(),
 };
 let world: World | undefined,
+  eva: EvaCloak | undefined,
+  wing: WeaversWing | undefined,
+  atelier: AtelierScenery | undefined,
   court: CourtScenery | undefined,
+  archive: ArchiveScenery | undefined,
+  tower: TowerScenery | undefined,
+  creatures: TowerCreatures | undefined,
   ready = false,
   started = false,
   failed = false,
@@ -85,9 +104,45 @@ const activeBeat = () =>
   game.screen === "action" ||
   game.screen === "reply" ||
   game.screen === "reveal" ||
-  game.screen === "ringing";
+  game.screen === "ringing" ||
+  !!game.archive.busy ||
+  !!game.atelier.busy ||
+  !!game.tower.progress ||
+  game.screen === "chiming";
+let worldTime = 0;
+function lift(id: string, seconds: number) {
+  const at = game.doorOpenedAt.get(id);
+  if (at === undefined) return 0;
+  const t = Math.max(0, Math.min(1, (game.elapsed - at - 0.18) / seconds));
+  return t * t * (3 - 2 * t);
+}
 function render(dt: number) {
+  worldTime += dt;
+  if (eva) {
+    eva.root.visible =
+      game.atelier.gift &&
+      (game.screen === "sunrise" || game.screen === "chiming");
+    if (eva.root.visible) eva.update(worldTime, game.tower.dawn / DAWN_TIME);
+  }
+  if (wing && atelier) {
+    wing.root.visible = atelier.root.visible =
+      game.player.z < -9 && game.player.z > -69;
+    if (wing.root.visible) {
+      wing.update(worldTime, game.atelier.key && game.screen !== "shears");
+      atelier.update(
+        worldTime,
+        lift("atelier", 1.3),
+        lift("grille", 1.3),
+        lift("curtain", 1.82),
+        game.atelier.taken && game.screen !== "spindle",
+      );
+    }
+  }
   court?.update(dt, game);
+  archive?.update(dt, game);
+  tower?.update(dt, game);
+  creatures?.update(dt, game);
+  animateArchive(game);
   world?.render(dt, game.speaker, game.shot, game.duel);
 }
 function updateReading() {
@@ -228,9 +283,31 @@ function show() {
     game.openDoors.has("gallery"),
     game.guardianOutcome,
     game.presses,
+    game.wing,
+    game.screen === "tailoring" ? game.atelier.turns.join(",") : undefined,
+    game.atelier.stitches,
+    game.atelier.snag,
+    game.atelier.hinted,
+    !!game.atelier.busy,
     game.mirrorIndex,
     game.tabletIndex,
     game.memorial,
+    game.forestVision,
+    floorName(game.player.z),
+    game.tower.sun,
+    game.tower.moon,
+    !!game.tower.progress,
+    game.tower.read,
+    game.tower.drank,
+    game.tower.oil,
+    game.hound.hp,
+    game.moth.hp,
+    game.player.z < -103,
+    game.player.z < -119,
+    screen === "channels" ? game.archive.turns.join(",") : undefined,
+    game.archive.pourIndex,
+    !!game.archive.busy,
+    game.archive.hint,
     game.marks,
     game.wrongMark,
     game.clapperMounted,
@@ -250,15 +327,33 @@ function show() {
   if (key === previousView) return;
   previousView = key;
   if (stage.dataset.screen !== screen) {
+    if (screen === "unstitched") sound.fabric(true);
+    if (screen === "bolt" || screen === "door") sound.archive("gate");
+    if (screen === "shears" || screen === "spindle") sound.archive("balanced");
     if (screen === "victory") sound.play("win");
+    if (screen === "flood") sound.archive("open");
+    if (screen === "dialogue" && game.towerFight)
+      sound.beast(game.spec === MOTH ? "moth" : "hound");
+    if (screen === "spring" || screen === "lamp") sound.archive("balanced");
     input.reset();
-    settling = 0.92;
+    settling =
+      screen === "sunrise" && game.atelier.gift
+        ? 6
+        : screen === "spindle"
+          ? 4
+          : screen === "spring" || screen === "lamp"
+            ? 1.85
+            : 0.92;
     settleDirty = true;
   }
   stage.dataset.screen = screen;
   stage.dataset.quest = game.quest;
   input.enabled = started && trail && !pilot && !paused();
-  drawPanel(game, nearby, notice);
+  drawPanel(game, nearby, notice, !!pilot);
+  el("tailoring").hidden = screen !== "tailoring";
+  if (screen === "tailoring")
+    drawTailoring(game.atelier.turns, game.atelier.cloak);
+  drawFinale();
   if (screen === "memorial") setReport();
   updateReading();
 }
@@ -290,7 +385,10 @@ function tick(now: number) {
     setReport(false);
     return;
   }
-  const previousRing = game.ringTime;
+  const previousRing = game.ringTime,
+    previousDawn = game.tower.dawn;
+  const startX = game.player.x,
+    startZ = game.player.z;
   let remaining = dt;
   while (remaining > 0) {
     const step = Math.min(1 / 60, remaining);
@@ -300,7 +398,7 @@ function tick(now: number) {
   for (const event of game.events.splice(0)) {
     if (event.type === "hit" || event.type === "hurt") {
       world.event(event);
-      sound.play("hit");
+      sound.strike(event.type === "hurt", !!event.wound, game.spec === MOTH);
     }
   }
   if (
@@ -310,11 +408,16 @@ function tick(now: number) {
     )
   )
     sound.bell();
-  if (game.screen === "trail") {
-    stepDistance += game.player.speed * dt;
-    if (stepDistance >= 1.25) {
-      stepDistance %= 1.25;
-      sound.play("step");
+  if ([1.08, 3.55, 5.94].some((t) => t > previousDawn && t <= game.tower.dawn))
+    sound.bell();
+  if (game.screen === "trail" && wasTrail) {
+    const { x, z } = game.player;
+    stepDistance += Math.hypot(x - startX, z - startZ);
+    if (stepDistance >= 1.12) {
+      stepDistance %= 1.12;
+      sound.step(
+        z > -15.4 ? "earth" : z < -205 && z >= -215 ? "wood" : "stone",
+      );
     }
   }
   if (notice && game.elapsed >= noticeUntil) notice = "";
@@ -358,6 +461,13 @@ const controls: ChapterControls = {
   },
   select(id) {
     game.select(id);
+    if (id === "solar" || id === "lunar") {
+      sound.archive("turn");
+      settling = 0.65;
+      settleDirty = true;
+      changed();
+      return;
+    }
     if (game.events.length) readNotice();
     else
       sound.play(
@@ -376,25 +486,92 @@ const controls: ChapterControls = {
     if (cmd === "item" && game.battle.regenFlasks > 0) game.openPotions();
     else game.choose(cmd, game.battle.attempt, game.battle.turn);
     if (game.screen === "action") {
-      sound.play(
-        cmd === "skill" ? "pulse" : cmd === "item" ? "secret" : "click",
-      );
+      if (cmd === "item") sound.play("secret");
+      else sound.swing(ATTACKS[game.player.combo - 1].contact, cmd === "skill");
     }
     changed();
   },
 };
+bindTailoring((button, n) =>
+  input.bindAction(
+    button,
+    () => {
+      if (game.screen !== "tailoring" || game.atelier.cloak) return;
+      game.rotateCloth(n);
+      sound.fabric(game.atelier.cloak);
+      settling = 0.6;
+      settleDirty = true;
+      changed();
+    },
+    menuEnabled,
+  ),
+);
+bindEmbroidery((button, n) =>
+  input.bindAction(
+    button,
+    () => {
+      if (game.screen !== "seam") return;
+      game.stitch(n);
+      if (game.screen === "seam") sound.fabric(false, game.atelier.snag);
+      settling = 0.6;
+      settleDirty = true;
+      changed();
+    },
+    menuEnabled,
+  ),
+);
+bindArchive((button, id) =>
+  input.bindAction(
+    button,
+    () => {
+      if (!game.operate(id)) return;
+      if (typeof id === "number") {
+        sound.archive("turn");
+      } else if (id === "hint") sound.play("click");
+      else if (id === "release" || id === "keep") sound.archive(id);
+      else {
+        sound.archive(
+          id.startsWith("fill")
+            ? "fill"
+            : id.startsWith("empty")
+              ? "drain"
+              : "pour",
+        );
+        if (game.archive.balanced) sound.archive("balanced");
+      }
+      settling = 1.3;
+      settleDirty = true;
+      changed();
+    },
+    menuEnabled,
+  ),
+);
 buildCourtOptions((button, id) =>
   input.bindAction(button, () => controls.select(id), menuEnabled),
 );
 for (const cmd of commands)
   input.bindAction(btn(cmd), () => controls.command(cmd), menuEnabled);
 input.bindAction(
+  btn("restart"),
+  () => {
+    if (game.screen === "sunrise") location.reload();
+  },
+  menuEnabled,
+);
+input.bindAction(
   advance,
   () => {
-    if (failed || game.screen === "memorial") {
+    if (failed || (pilot && game.screen === "memorial")) {
       location.reload();
       return;
     }
+    if (
+      game.screen === "memorial" ||
+      game.screen === "aftermath" ||
+      (game.screen === "dial" && game.tower.solved) ||
+      (game.screen === "victory" && game.enemy === game.hound)
+    )
+      sound.archive("gate");
     if (!started) started = true;
     else game.advance();
     changed();
@@ -408,7 +585,23 @@ function fail(message: string) {
   input.enabled = false;
   cancelAnimationFrame(frame);
   frame = 0;
-  for (const id of ["vitals", "choices", "court-options", "walk", "report"])
+  for (const id of [
+    "vitals",
+    "choices",
+    "court-options",
+    "walk",
+    "report",
+    "restart",
+    "tailoring",
+    "embroidery",
+    "epilogue",
+    "collection-row",
+    "sluice-board",
+    "measures",
+    "fates",
+    "mist",
+    "hint",
+  ])
     el(id).hidden = true;
   el("panel-title").textContent = "Не удалось открыть лес";
   el("line").textContent = message;
@@ -527,8 +720,17 @@ async function boot() {
       font,
       world.load(async () => {
         if (!(await font).length) throw new Error("Шрифт недоступен");
+        eva = new EvaCloak();
+        eva.root.visible = false;
+        world!.scene.add(eva.root);
+        wing = new WeaversWing();
+        atelier = new AtelierScenery();
+        world!.scene.add(wing.root, atelier.root);
         court = new CourtScenery();
-        world!.scene.add(court.root);
+        archive = new ArchiveScenery();
+        tower = new TowerScenery();
+        creatures = new TowerCreatures();
+        world!.scene.add(court.root, archive.root, tower.root, creatures.root);
       }),
     ]);
     if (leaving || failed) return;

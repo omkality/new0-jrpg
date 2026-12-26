@@ -46,7 +46,7 @@ function epitaph(index: number) {
   c.textAlign = "center";
   c.font = '21px "Ebbe Black", serif';
   c.fillStyle = "#a6aa9d";
-  c.fillText(["ВОДА", "ИВА", "САВВА"][index], 76, 122);
+  c.fillText(["ВОДА", "ЕВА", "САВВА"][index], 76, 122);
   for (let i = 0; i < 3; i++) {
     c.fillStyle = "#848a7f";
     for (let k = 0; k < 9; k++)
@@ -248,22 +248,29 @@ export class OssuaryScenery {
       slab.position.set(p.x, p.y, p.z);
       room.add(slab);
       box(slab, iron, 0, 0.09, 0, 1.38, 0.18, 0.69);
-      box(slab, iron, 0, 0.72, -0.055, 1.18, 1.12, 0.36);
-      box(slab, bronze, 0, 1.38, -0.055, 1.25, 0.13, 0.42);
-      box(slab, iron, 0, 1.49, -0.055, 0.94, 0.11, 0.32);
+      box(slab, iron, 0, 0.83, -0.055, 1.18, 1.32, 0.36);
+      box(slab, bronze, 0, 1.55, -0.055, 1.25, 0.13, 0.42);
+      box(slab, iron, 0, 1.67, -0.055, 0.94, 0.11, 0.32);
       const face = epitaph(i);
       this.stones.push(face);
-      mesh(slab, new T.PlaneGeometry(0.89, 0.99), face, 0, 0.83, 0.132);
+      mesh(slab, new T.PlaneGeometry(0.89, 0.99), face, 0, 0.98, 0.138);
       batch(slab);
       if (i !== LAST_SINGER) continue;
       const book = new T.Group();
       slab.add(book);
-      book.position.set(0, 0.49, 0.38);
+      // The bottom edge of both covers clears the shelf, even as the book closes.
+      book.position.set(0, 0.601, 0.366);
       book.rotation.x = -0.91;
       box(slab, iron, 0, 0.42, 0.3, 1.18, 0.09, 0.49);
       for (const x of [-0.44, 0.44])
         beam(slab, bronze, v(x, 0.2, 0.17), v(x, 0.41, 0.48), 0.045, 0.05);
-      box(book, velvet, -0.17, 0, 0, 0.34, 0.37, 0.036);
+      box(book, timber, 0, 0, -0.038, 0.716, 0.314, 0.04);
+      box(slab, bronze, 0, 0.48, 0.517, 0.72, 0.034, 0.036);
+      for (const x of [-0.266, 0.266])
+        box(slab, bronze, x, 0.557, 0.236, 0.043, 0.187, 0.043);
+      box(book, velvet, -0.17, 0, 0, 0.336, 0.37, 0.036);
+      box(book, wax, -0.17, 0, 0.024, 0.308, 0.332, 0.012);
+      box(book, velvet, 0, 0, 0.012, 0.018, 0.373, 0.055);
       for (const signed of [false, true]) {
         const page = mesh(
           book,
@@ -271,22 +278,25 @@ export class OssuaryScenery {
           bookPage(signed),
           -0.17,
           0,
-          0.022,
+          0.032,
         );
         this.signatures.push(page);
       }
       book.add(this.memorialLeaf);
-      box(this.memorialLeaf, velvet, 0.17, 0, 0, 0.34, 0.37, 0.036);
+      // Hinge at the inner page, so the two covers stack instead of intersecting.
+      this.memorialLeaf.position.z = 0.033;
+      box(this.memorialLeaf, velvet, 0.17, 0, -0.033, 0.336, 0.37, 0.036);
+      box(this.memorialLeaf, wax, 0.17, 0, -0.009, 0.308, 0.332, 0.012);
       mesh(
         this.memorialLeaf,
         new T.PlaneGeometry(0.3, 0.33),
         bookPage(false),
         0.17,
         0,
-        0.022,
+        -0.001,
       );
-      box(this.memorialLeaf, bronze, 0.155, 0, -0.022, 0.045, 0.18, 0.009);
-      box(this.memorialLeaf, bronze, 0.155, 0, -0.021, 0.14, 0.036, 0.009);
+      box(this.memorialLeaf, bronze, 0.155, 0, -0.055, 0.045, 0.18, 0.009);
+      box(this.memorialLeaf, bronze, 0.155, 0, -0.054, 0.14, 0.036, 0.009);
       batch(this.memorialLeaf);
       const candleX = -0.49;
       turn(
@@ -361,7 +371,7 @@ export class OssuaryScenery {
       );
     this.memorialLeaf.rotation.y = T.MathUtils.damp(
       this.memorialLeaf.rotation.y,
-      closed ? -3.07 : -0.05,
+      closed ? -Math.PI : 0,
       7,
       dt,
     );

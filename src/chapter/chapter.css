@@ -489,3 +489,430 @@ h1 {
   color: #989c99;
   background: #242a2b;
 }
+
+/* A brass faceplate over the physical sluice. Size it to the space left by
+   the panel and the Telegram header, including the inlet and the outlet. */
+#sluice-board {
+  position: absolute;
+  inset: calc(44px + var(--top)) var(--right) 0 var(--left);
+  display: grid;
+  place-items: center;
+  container-type: size;
+  background: radial-gradient(ellipse, #091314b8, #09131435 78%, transparent);
+}
+#sluice-frame {
+  position: relative;
+  width: min(87cqw, 76cqh, 370px);
+  aspect-ratio: 1;
+  background: linear-gradient(
+    130deg,
+    #6e6449,
+    #1c2929 30%,
+    #424437 80%,
+    #938264
+  );
+  border: 4px double #c6ae7b;
+  box-shadow:
+    0 0 0 4px #202724,
+    0 6px 21px 5px #090f13a8,
+    inset 0 0 0 3px #151c18;
+}
+#disks {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  height: 100%;
+}
+#disks button {
+  position: relative;
+  border: 0;
+  padding: 0;
+  min-height: 0;
+  background: radial-gradient(#0000 56%, #040c0d99);
+  box-shadow: inset 0 0 0 1px #171e1d77;
+}
+#disks button svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(var(--turn));
+  pointer-events: none;
+}
+#disks .stream {
+  stroke: #465557;
+}
+#disks .glint {
+  stroke: #657577;
+}
+#disks .wet .stream {
+  stroke: #54d7d4;
+  filter: drop-shadow(0 0 4px #45c3cf);
+}
+#disks .wet .glint {
+  stroke: #dcffff;
+}
+#disks .hinted,
+#measures .hinted {
+  box-shadow:
+    inset 0 0 0 2px #ffdb82,
+    inset 0 0 20px #daa43d99;
+  color: #fff4ab;
+}
+#sluice-frame > svg {
+  position: absolute;
+  width: 12%;
+  fill: #283a3b;
+  stroke: #d4be8a;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 4px #08161a);
+}
+#sluice-frame .spring,
+.connected .outlet {
+  stroke: #b0fffa !important;
+  fill: #449eae !important;
+}
+.spring {
+  bottom: 100%;
+  left: 10.66%;
+}
+.outlet {
+  top: 100%;
+  right: 10.66%;
+}
+#measures,
+#fates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin-top: 7px;
+  text-align: center;
+}
+#measures span {
+  font-size: 16px;
+  color: #a6e8ed;
+}
+#measures button,
+#fates button {
+  font-size: 16px;
+}
+#measures button:disabled {
+  color: #8f999f;
+  background: #202529;
+  border-color: #404642;
+}
+#measures .pouring:disabled {
+  color: #eefffa;
+  border-color: #94e4dc;
+  background: linear-gradient(100deg, #247477, #2a474c);
+  box-shadow: inset 0 -3px #8cd8d7;
+}
+#hint {
+  float: right;
+  margin: 9px 0 0 7px;
+  width: 42%;
+  color: #e4cf9f;
+  font-size: 16px;
+}
+#chapter #hint:not([hidden]) ~ #advance {
+  width: calc(58% - 7px);
+}
+#chapter[data-screen="vessels"]:not(.measured) .panel {
+  min-height: calc(310px + var(--bottom));
+}
+@media (max-height: 650px) {
+  #chapter[data-screen="vessels"]:not(.measured) .panel {
+    min-height: calc(277px + var(--bottom));
+  }
+  #chapter[data-screen="vessels"]:not(.measured) h1 {
+    display: none;
+  }
+  #chapter[data-screen="vessels"] #line {
+    font-size: 14px;
+  }
+}
+@media (max-height: 520px) {
+  #chapter[data-screen="vessels"]:not(.measured) .panel {
+    min-height: 0;
+  }
+  #chapter[data-screen="vessels"] #panel-top {
+    display: none;
+  }
+  #chapter[data-screen="vessels"] #measures {
+    gap: 1px;
+    margin-top: 1px;
+  }
+}
+
+#mist {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: #d8e1e4;
+  opacity: 0;
+}
+#disks .wet::after {
+  content: "";
+  position: absolute;
+  inset: 1%;
+  border-radius: 50%;
+  border: 2px solid #ffdc8c;
+  box-shadow: inset 0 0 8px #f4c778;
+  pointer-events: none;
+  opacity: 0;
+  animation: glint 0.36s 0.13s ease-out;
+}
+@keyframes glint {
+  0% {
+    opacity: 0;
+    transform: scale(0.62);
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.13);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #disks .wet::after {
+    animation: none;
+  }
+}
+
+#restart {
+  width: 100%;
+  margin-top: 6px;
+}
+#chapter[data-screen="dial"] #court-options {
+  display: grid;
+  grid-template-columns: 1.65fr 1fr;
+  gap: 6px;
+}
+#chapter[data-screen="dial"] #court-options button {
+  font-size: clamp(14px, 4vw, 17px);
+  padding-inline: 3px;
+  min-width: 0;
+}
+#court-solar {
+  color: #ffd497;
+}
+#court-lunar {
+  color: #badbff;
+}
+
+#chapter[data-screen="seals"] #court-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+#court-recall {
+  grid-column: 1/-1;
+  grid-row: 2;
+  color: #e4d8bc;
+}
+#embroidery {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding-top: calc(30px + var(--top));
+  background: radial-gradient(ellipse, #15151a42, #080c1396);
+  container-type: size;
+}
+#hoop {
+  position: relative;
+  width: min(84cqw, 93cqh, 328px);
+  aspect-ratio: 1;
+  background:
+    repeating-linear-gradient(45deg, #cc9e7012 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(-45deg, #eacb9f08 0 1px, transparent 1px 4px),
+    radial-gradient(#452532, #22171d 77%);
+  box-shadow:
+    0 10px 24px #000b,
+    0 0 0 2px #351f16,
+    0 0 0 4px #bda073,
+    inset 0 0 24px #190914;
+  border-radius: 50%;
+}
+#hoop svg {
+  width: 100%;
+  height: 100%;
+}
+#hoop button {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  aspect-ratio: 1;
+  width: max(44px, 17%);
+  padding: 0;
+  color: #ead3aa;
+  font-size: 19px;
+  background: #281d20;
+  border: 2px solid #c09863;
+  box-shadow:
+    0 3px 4px #090606a8,
+    inset 0 0 0 3px #33252a,
+    inset 0 0 0 4px #816748;
+}
+#hoop button.used {
+  background: #84252c;
+  color: #fff4d3;
+}
+#hoop button.current {
+  border-color: #ffedb9;
+  box-shadow:
+    0 0 15px #fd654e,
+    inset 0 0 0 3px #6b2925,
+    inset 0 0 0 4px #f4cd90;
+}
+#epilogue {
+  position: absolute;
+  inset: auto 0 4%;
+  display: grid;
+  place-items: center;
+  padding-inline: max(12px, var(--left)) max(12px, var(--right));
+}
+#woven-tag {
+  width: min(93%, 325px);
+  padding: 13px 20px;
+  color: #f1e7d4;
+  background:
+    repeating-linear-gradient(15deg, #00000014 0 1px, #fff1d603 1px 2px),
+    #15171a;
+  box-shadow:
+    0 8px 18px #09090ca6,
+    0 0 0 2px #0e0e10;
+  border-block: 2px solid #52483b;
+  outline: 1px dashed #80745e;
+  outline-offset: -6px;
+  animation: unfold 720ms ease-out both 3s;
+}
+@keyframes unfold {
+  from {
+    visibility: hidden;
+    transform: translateY(14%);
+    opacity: 0;
+  }
+  to {
+    visibility: visible;
+    transform: none;
+    opacity: 1;
+  }
+}
+.tag-top,
+.tag-code {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.tag-top {
+  border-bottom: 1px solid #86483d;
+  line-height: 1.04;
+  padding-bottom: 5px;
+}
+.tag-top strong {
+  color: #ebc98e;
+  font-size: 31px;
+}
+#thread-list {
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+  font-size: 15px;
+  line-height: 1.21;
+}
+#thread-list li::before {
+  content: "✦";
+  color: #cf6656;
+  margin-right: 8px;
+  font-size: 13px;
+}
+#thread-code {
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(15px, 4.5vw, 19px);
+  white-space: nowrap;
+  user-select: all;
+  color: #f4d296;
+}
+#thread-copy {
+  min-width: 83px;
+  padding: 4px 8px;
+  background: #282727;
+  color: #fbebcf;
+  font-size: 14px;
+}
+#woven-tag p {
+  font-size: 13px;
+  text-align: center;
+  color: #c3b9ab;
+  margin-top: 6px;
+}
+#collection {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 44px;
+  background: #ecd8b7;
+  color: #201f1d;
+  text-decoration: none;
+  font-size: 19px;
+  margin-top: 9px;
+}
+#collection svg {
+  width: 18px;
+  height: 18px;
+}
+#chapter[data-screen="sunrise"] #advance,
+#chapter[data-screen="sunrise"] #restart {
+  width: calc(50% - 4px);
+  font-size: clamp(14px, 3.8vw, 17px);
+  vertical-align: middle;
+  line-height: 1.04;
+  margin-top: 6px;
+}
+#chapter[data-screen="sunrise"] #advance {
+  background: #2b3036;
+  color: #eee8da;
+  border-color: #81735d;
+}
+#chapter[data-screen="sunrise"] #restart {
+  background: transparent;
+}
+@media (max-height: 640px) {
+  #woven-tag {
+    padding: 10px 14px;
+  }
+  .tag-top strong {
+    font-size: 24px;
+  }
+  #thread-list {
+    font-size: 14px;
+  }
+  #thread-copy {
+    font-size: 13px;
+    padding: 3px;
+  }
+}
+@media (max-height: 510px) {
+  #chapter[data-screen="sunrise"] .panel {
+    max-height: 43dvh;
+    overflow-y: auto;
+  }
+  #woven-tag {
+    padding: 8px 11px;
+  }
+  #woven-tag p {
+    font-size: 12px;
+  }
+  #thread-list {
+    margin: 3px 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #woven-tag {
+    animation: none;
+  }
+}
