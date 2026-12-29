@@ -53,17 +53,17 @@ def test_preview_recomputes_each_thread_in_display_order(client, spindle, seals,
         ["choir", *SEALS, *FINISH[:-1], *PARTS, "cloak", "dawn"],
     ],
 )
-def test_cloak_alone_never_implies_a_gift(client, events):
+def test_cloak_keeps_spindle_discount_without_implying_a_gift(client, events):
     result = client.post(URL, json={"events": events})
     assert result.json() == {
-        "percent": 15,
-        "code": "DEMO-NEW0-15",
+        "percent": 10,
+        "code": "DEMO-NEW0-10",
         "threads": ["spindle", "seals", "mimic", "cloak"],
     }
 
 
 @pytest.mark.parametrize("detour", [[], ["hint"], ["sun"], ["wave", "wave", "hint"]])
-def test_gift_is_the_only_top_tier_even_after_a_mistake_or_hint(client, detour):
+def test_gift_keeps_single_ten_percent_code_even_after_a_mistake_or_hint(client, detour):
     events = GIFT.copy()
     start = events.index("wave")
     events[start:start] = detour
@@ -71,7 +71,7 @@ def test_gift_is_the_only_top_tier_even_after_a_mistake_or_hint(client, detour):
     threads = ["spindle", "mimic", "cloak", "gift"]
     if not detour:
         threads.insert(1, "seals")
-    assert result.json() == {"percent": 20, "code": "DEMO-NEW0-20", "threads": threads}
+    assert result.json() == {"percent": 10, "code": "DEMO-NEW0-10", "threads": threads}
 
 
 @pytest.mark.parametrize("missing", ["promise", "spindle", "mimic", "cloak", "solo", "release", "tower"])

@@ -647,8 +647,9 @@ test("the dressmaker shortcut leads back to the chapel and reveals a single labe
     if (receipts.length === 1) return route.fulfill({ status: 503, json: {} });
     return route.fulfill({
       json: {
-        percent: 20,
-        code: "DEMO-NEW0-20",
+        percent: 10,
+        // A stale or inconsistent response must not expose a second discount.
+        code: receipts.length === 2 ? "DEMO-NEW0-05" : "DEMO-NEW0-10",
         threads: ["spindle", "seals", "mimic", "cloak", "gift"],
       },
     });
@@ -724,8 +725,12 @@ test("the dressmaker shortcut leads back to the chapel and reveals a single labe
   await expect(page.locator("#thread-retry")).toBeVisible();
   await expect(page.locator("#panel-title")).toHaveText("Голос Евы");
   await tap("#thread-retry");
-  await checkUnfoldedTag(page, "DEMO-NEW0-20");
-  await expect(page.locator("#thread-percent")).toHaveText("−20%");
+  await expect.poll(() => receipts.length).toBe(2);
+  await expect(page.locator("#thread-retry")).toBeVisible();
+  await expect(page.locator("#woven-tag")).toBeHidden();
+  await tap("#thread-retry");
+  await checkUnfoldedTag(page, "DEMO-NEW0-10");
+  await expect(page.locator("#thread-percent")).toHaveText("−10%");
   await expect(page.locator("#thread-code")).toHaveCount(1);
   expect(receipts[0]).toEqual({
     events: [
@@ -750,10 +755,11 @@ test("the dressmaker shortcut leads back to the chapel and reveals a single labe
     ],
   });
   expect(receipts[1]).toEqual(receipts[0]);
+  expect(receipts[2]).toEqual(receipts[0]);
   await tap("#thread-copy");
   await expect
     .poll(() => page.evaluate(() => window.copiedForTest))
-    .toBe("DEMO-NEW0-20");
+    .toBe("DEMO-NEW0-10");
   await tap("#collection");
   await expect
     .poll(() => page.evaluate(() => window.linkForTest))
@@ -761,7 +767,7 @@ test("the dressmaker shortcut leads back to the chapel and reveals a single labe
   await tap("#advance");
   await expect(page.locator("#woven-tag")).toBeHidden();
   await tap("#interact");
-  await expect(page.locator("#thread-percent")).toHaveText("−20%");
-  expect(receipts).toHaveLength(2);
+  await expect(page.locator("#thread-percent")).toHaveText("−10%");
+  expect(receipts).toHaveLength(3);
   expect(errors).toEqual([]);
 });

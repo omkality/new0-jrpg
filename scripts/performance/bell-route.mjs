@@ -14,6 +14,7 @@ export async function playBellRoute(
     tower = false,
     weave = false,
     recall = false,
+    explore = false,
     gift = false,
     discoveries = !afterGate && pass === "fight",
     promise = !afterGate && pass === "pay",
@@ -608,7 +609,19 @@ export async function playBellRoute(
     for (const i of [1, 2, 5, 4, 3, 6, 7, 8]) {
       await tap("#disk-" + i);
       await advance(37);
-      if (i === 4) await mark("channel-half");
+      if (i === 4) {
+        await mark("channel-half");
+        if (explore) {
+          await tap("#advance");
+          await advance(85);
+          await mark("leave-channels");
+          await use("шлюз");
+          await advance(56);
+          await tap("#hint");
+          await advance(112);
+          await mark("channel-hint");
+        }
+      }
     }
     await mark("channel-complete");
     await advance(63);
@@ -641,7 +654,14 @@ export async function playBellRoute(
       await advance(21);
       if (i === 1) await mark("flow");
       await advance(53);
-      if (i === 3) await mark("two-measures");
+      if (i === 3) {
+        await mark("two-measures");
+        if (explore) {
+          await tap("#hint");
+          await advance(120);
+          await mark("vessel-hint");
+        }
+      }
     }
     await advance(90);
     await mark("balanced");
@@ -779,15 +799,32 @@ export async function playBellRoute(
     await mark("dawn");
     await advance(75);
     await mark("sunrise");
-    if (weave || recall || pass === "pay") {
-      await advance(394);
-      await mark("label");
-    }
+    // Let the tag unfold on every route, including the five-duel path.
+    await advance(394);
+    await mark("label");
     if (
       (await screen()) !== "sunrise" ||
       (await page.locator("#advance").isDisabled())
     )
       throw Error("The last bell never rang");
+    if (explore) {
+      // Walk back down the stairs and reopen the same ending after dawn.
+      await tap("#advance");
+      await advance(65);
+      await turn(2);
+      await mark("return-bridge");
+      await walk(0, -218);
+      await walk(0, -212.6);
+      await walk(0, -208);
+      await mark("open-bridge");
+      await turn(-2);
+      await walk(0, -218);
+      await walk(0, -224.97);
+      await use("рассвет");
+      await advance(226);
+      await mark("recap");
+      if ((await screen()) !== "sunrise") throw Error("Cannot revisit dawn");
+    }
   }
   return report;
 }

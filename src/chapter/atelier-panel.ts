@@ -1,5 +1,5 @@
 import type { ForestChapter } from "./forest";
-import { STITCHES } from "./atelier";
+import { isDemoReward, STITCHES } from "./atelier";
 import type { API } from "../api";
 
 const el = (id: string) => document.getElementById(id)!;
@@ -207,9 +207,8 @@ export function finale(api: API, g: ForestChapter) {
         events: g.atelier.events,
       });
       if (
-        ![0, 5, 10, 15, 20].includes(data.percent) ||
-        !Array.isArray(data.threads) ||
-        (data.percent && !data.code?.startsWith("DEMO-"))
+        !isDemoReward(data.percent, data.code) ||
+        !Array.isArray(data.threads)
       )
         throw Error("Invalid preview");
       if (data.code && data.percent > 0) {

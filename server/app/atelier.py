@@ -24,8 +24,9 @@ Event = Literal[
     "dawn",
 ]
 Thread = Literal["spindle", "seals", "mimic", "cloak", "gift"]
-# Display order and the single tier earned for each achievement.
-TIERS: dict[Thread, int] = {"spindle": 10, "seals": 5, "mimic": 5, "cloak": 15, "gift": 20}
+Percent = Literal[0, 5, 10]
+# The cloak and the gift change the story and label, but never stack with the spindle.
+TIERS: dict[Thread, Percent] = {"spindle": 10, "seals": 5, "mimic": 5, "cloak": 10, "gift": 10}
 SEALS = ("wave", "thorn", "sun")
 REQUIRES = {
     "atelier": {"key"},
@@ -40,7 +41,7 @@ REQUIRES = {
 }
 
 
-def preview(events: list[Event]) -> tuple[int, list[Thread]]:
+def preview(events: list[Event]) -> tuple[Percent, list[Thread]]:
     if not events or events[-1] != "dawn" or (events[0] != "choir" and events[:2] != ["promise", "choir"]):
         raise ValueError("Нужен полный путь от часовни до рассвета")
 

@@ -1,11 +1,34 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { isDemoReward } from "../src/chapter/atelier.ts";
 import { ForestChapter } from "../src/chapter/forest.ts";
 import { COFFER, TOLL } from "../src/chapter/bell-quest.ts";
 import { DAWN_TIME, PEAL } from "../src/chapter/tower.ts";
 
 const solved = ["wave", "thorn", "sun"];
 const finale = ["bell", "archive", "tower", "dawn"];
+
+test("the collection label accepts only the matching demo code through ten percent", () => {
+  const valid = new Map([
+    [0, null],
+    [5, "DEMO-NEW0-05"],
+    [10, "DEMO-NEW0-10"],
+  ]);
+  const codes = [
+    ...valid.values(),
+    "DEMO-NEW0-15",
+    "DEMO-NEW0-20",
+    "DEMO-",
+    undefined,
+  ];
+  for (const percent of [0, 5, 10, 15, 20, -5, "10", null, undefined])
+    for (const code of codes)
+      assert.equal(
+        isDemoReward(percent, code),
+        valid.has(percent) && valid.get(percent) === code,
+        JSON.stringify([percent, code]),
+      );
+});
 
 function hold(g, seconds, x = 0, z = 0) {
   for (let i = 0; i < Math.ceil(60 * seconds); i++)

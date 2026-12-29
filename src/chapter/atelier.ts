@@ -114,6 +114,15 @@ export const WING_SHOTS: Record<WingScreen, ViewShot> = {
     target: { x: 29.7, y: 4.12, z: -28 },
   },
 };
+// Accept only a matching demo pair, including when a cached API returns a retired tier.
+export function isDemoReward(percent: unknown, code: unknown) {
+  return (
+    (percent === 0 && code === null) ||
+    (percent === 5 && code === "DEMO-NEW0-05") ||
+    (percent === 10 && code === "DEMO-NEW0-10")
+  );
+}
+
 export class Atelier {
   seenDoor = false;
   key = false;

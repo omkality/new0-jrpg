@@ -45,8 +45,8 @@ class AtelierPreview(Body):
 
 
 class AtelierResult(Body):
-    percent: Literal[0, 5, 10, 15, 20]
-    code: str | None
+    percent: atelier.Percent
+    code: Literal["DEMO-NEW0-05", "DEMO-NEW0-10"] | None
     threads: list[atelier.Thread]
 
 
