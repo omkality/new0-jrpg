@@ -1,4 +1,4 @@
-"""Stateless demo only. A client-supplied route cannot authorize a real discount."""
+"""Stateless demo only. A client-supplied route cannot authorize a real promotion."""
 
 from typing import Literal
 
@@ -24,8 +24,15 @@ Event = Literal[
     "dawn",
 ]
 Thread = Literal["spindle", "seals", "mimic", "cloak", "gift"]
-# Display order and the single tier earned for each achievement.
-TIERS: dict[Thread, int] = {"spindle": 10, "seals": 5, "mimic": 5, "cloak": 15, "gift": 20}
+Reward = Literal["none", "shipping", "discount"]
+Percent = Literal[0, 10]
+Code = Literal["DEMO-NEW0-SHIP", "DEMO-NEW0-10"]
+REWARDS: dict[Reward, tuple[Percent, Code | None]] = {
+    "none": (0, None),
+    "shipping": (0, "DEMO-NEW0-SHIP"),
+    "discount": (10, "DEMO-NEW0-10"),
+}
+THREADS: tuple[Thread, ...] = ("spindle", "seals", "mimic", "cloak", "gift")
 SEALS = ("wave", "thorn", "sun")
 REQUIRES = {
     "atelier": {"key"},
@@ -40,7 +47,7 @@ REQUIRES = {
 }
 
 
-def preview(events: list[Event]) -> tuple[int, list[Thread]]:
+def preview(events: list[Event]) -> tuple[Reward, list[Thread]]:
     if not events or events[-1] != "dawn" or (events[0] != "choir" and events[:2] != ["promise", "choir"]):
         raise ValueError("Нужен полный путь от часовни до рассвета")
 
@@ -72,5 +79,8 @@ def preview(events: list[Event]) -> tuple[int, list[Thread]]:
 
     if flawless and "hint" not in seen:
         seen.add("seals")
-    threads = [thread for thread in TIERS if thread in seen]
-    return max((TIERS[thread] for thread in threads), default=0), threads
+    threads = [thread for thread in THREADS if thread in seen]
+    # Only the completed gift replaces free shipping with a discount.
+    if "gift" in seen:
+        return "discount", threads
+    return ("shipping" if threads else "none"), threads

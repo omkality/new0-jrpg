@@ -35,12 +35,12 @@ def test_preview_recomputes_each_thread_in_display_order(client, spindle, seals,
         events.extend(["curtain", "spindle"])
     events.append("dawn")
     threads = [name for name, earned in (("spindle", spindle), ("seals", seals), ("mimic", mimic)) if earned]
-    percent = 10 if spindle else 5 if seals or mimic else 0
     result = client.post(URL, json={"events": events})
     assert result.status_code == 200
     assert result.json() == {
-        "percent": percent,
-        "code": {0: None, 5: "DEMO-NEW0-05", 10: "DEMO-NEW0-10"}[percent],
+        "reward": "shipping" if threads else "none",
+        "percent": 0,
+        "code": "DEMO-NEW0-SHIP" if threads else None,
         "threads": threads,
     }
 
@@ -53,17 +53,18 @@ def test_preview_recomputes_each_thread_in_display_order(client, spindle, seals,
         ["choir", *SEALS, *FINISH[:-1], *PARTS, "cloak", "dawn"],
     ],
 )
-def test_cloak_alone_never_implies_a_gift(client, events):
+def test_keep_cloak_gets_shipping_even_with_all_other_gift_conditions(client, events):
     result = client.post(URL, json={"events": events})
     assert result.json() == {
-        "percent": 15,
-        "code": "DEMO-NEW0-15",
+        "reward": "shipping",
+        "percent": 0,
+        "code": "DEMO-NEW0-SHIP",
         "threads": ["spindle", "seals", "mimic", "cloak"],
     }
 
 
 @pytest.mark.parametrize("detour", [[], ["hint"], ["sun"], ["wave", "wave", "hint"]])
-def test_gift_is_the_only_top_tier_even_after_a_mistake_or_hint(client, detour):
+def test_gift_keeps_single_ten_percent_code_even_after_a_mistake_or_hint(client, detour):
     events = GIFT.copy()
     start = events.index("wave")
     events[start:start] = detour
@@ -71,7 +72,7 @@ def test_gift_is_the_only_top_tier_even_after_a_mistake_or_hint(client, detour):
     threads = ["spindle", "mimic", "cloak", "gift"]
     if not detour:
         threads.insert(1, "seals")
-    assert result.json() == {"percent": 20, "code": "DEMO-NEW0-20", "threads": threads}
+    assert result.json() == {"reward": "discount", "percent": 10, "code": "DEMO-NEW0-10", "threads": threads}
 
 
 @pytest.mark.parametrize("missing", ["promise", "spindle", "mimic", "cloak", "solo", "release", "tower"])
@@ -104,13 +105,19 @@ def test_wrong_press_resets_all_catches_and_never_awards_a_second_try(client):
     events = ["choir", "wave", "wave", "thorn", "sun", *SEALS, "bell", "archive", "tower", "mimic", "dawn"]
     for _ in range(2):
         response = client.post(URL, json={"events": events})
-        assert response.json() == {"percent": 5, "code": "DEMO-NEW0-05", "threads": ["mimic"]}
+        assert response.json() == {"reward": "shipping", "percent": 0, "code": "DEMO-NEW0-SHIP", "threads": ["mimic"]}
     assert client.post(URL, json={"events": DIRECT}).json()["threads"] == ["seals"]
 
 
-def test_hint_does_not_reset_progress_or_count_as_a_seal(client):
-    events = ["choir", "wave", "hint", "thorn", "sun", *FINISH]
-    assert client.post(URL, json={"events": events}).json() == {"percent": 0, "code": None, "threads": []}
+@pytest.mark.parametrize("presses", [["wave", "hint", "thorn", "sun"], ["sun", *SEALS]])
+def test_hint_or_mistake_without_other_finds_gets_no_code(client, presses):
+    events = ["choir", *presses, *FINISH]
+    assert client.post(URL, json={"events": events}).json() == {
+        "reward": "none",
+        "percent": 0,
+        "code": None,
+        "threads": [],
+    }
 
 
 @pytest.mark.parametrize(
@@ -140,12 +147,14 @@ def test_preview_rejects_impossible_histories(client, events):
 
 def test_preview_accepts_only_bounded_event_names(client):
     longest = ["choir", *(["sun"] * (256 - len(DIRECT))), *SEALS, *FINISH]
-    assert client.post(URL, json={"events": longest}).json()["percent"] == 0
+    assert client.post(URL, json={"events": longest}).json()["reward"] == "none"
     for body in [
         {"events": ["choir", "sun", *longest[1:]]},
         {"events": ["choir", "discount", *SEALS, *FINISH]},
         {"events": ["choir", True, *SEALS, *FINISH]},
-        {"events": DIRECT, "percent": 15},
+        {"events": DIRECT, "reward": "discount"},
+        {"events": DIRECT, "code": "DEMO-NEW0-10"},
+        {"events": DIRECT, "percent": 10},
         {"events": DIRECT, "threads": ["spindle"]},
         {"events": DIRECT, "telegram_id": 42},
         {"events": []},

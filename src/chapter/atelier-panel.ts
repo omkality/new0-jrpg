@@ -1,5 +1,5 @@
 import type { ForestChapter } from "./forest";
-import { STITCHES } from "./atelier";
+import { isDemoReward, STITCHES } from "./atelier";
 import type { API } from "../api";
 
 const el = (id: string) => document.getElementById(id)!;
@@ -180,11 +180,6 @@ const names = {
   cloak: "Плащ, сшитый в мастерской",
   gift: "Обещание Еве исполнено",
 };
-type Preview = {
-  code: string | null;
-  percent: number;
-  threads: (keyof typeof names)[];
-};
 export function finale(api: API, g: ForestChapter) {
   let pending = false,
     settled = false;
@@ -203,16 +198,11 @@ export function finale(api: API, g: ForestChapter) {
     pending = true;
     retry.hidden = true;
     try {
-      const data = await api.request<Preview>("/atelier/preview", {
-        events: g.atelier.events,
-      });
-      if (
-        ![0, 5, 10, 15, 20].includes(data.percent) ||
-        !Array.isArray(data.threads) ||
-        (data.percent && !data.code?.startsWith("DEMO-"))
-      )
-        throw Error("Invalid preview");
-      if (data.code && data.percent > 0) {
+      const events = g.atelier.events;
+      const data = await api.request<unknown>("/atelier/preview", { events });
+      if (!isDemoReward(data, events)) throw Error("Invalid preview");
+      if (data.reward !== "none") {
+        tag.dataset.reward = data.reward;
         el("thread-list").replaceChildren(
           ...data.threads
             .filter(
@@ -227,7 +217,10 @@ export function finale(api: API, g: ForestChapter) {
               return item;
             }),
         );
-        el("thread-percent").textContent = "−" + data.percent + "%";
+        el("thread-percent").textContent =
+          data.reward === "shipping"
+            ? "Бесплатная доставка"
+            : "−" + data.percent + "%";
         el("thread-code").textContent = data.code;
         tag.hidden = false;
       }

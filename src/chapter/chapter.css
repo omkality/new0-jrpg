@@ -817,6 +817,14 @@ h1 {
   color: #ebc98e;
   font-size: 31px;
 }
+#woven-tag[data-reward="shipping"] .tag-top strong {
+  font-size: clamp(14px, 4.4vw, 18px);
+  text-align: right;
+  text-wrap: balance;
+}
+#woven-tag[data-reward="shipping"] #thread-code {
+  font-size: clamp(13px, 4vw, 16px);
+}
 #thread-list {
   margin: 6px 0;
   padding: 0;

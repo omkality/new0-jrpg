@@ -252,16 +252,30 @@ try {
       firstFrame = frame;
     }
     if (!recording) return;
-    if (id === "label") {
+    if (id === "label" || id === "recap") {
       const check = await page.evaluate(() => ({
         shown: !document.querySelector("#woven-tag").hidden,
-        percent: document.querySelector("#thread-percent").textContent,
+        reward: document.querySelector("#woven-tag").dataset.reward,
+        label: document.querySelector("#thread-percent").textContent,
         code: document.querySelector("#thread-code").textContent,
         shop: document.querySelector("#collection").href,
         failed: !document.querySelector("#thread-retry").hidden,
       }));
       console.log("receipt", check);
-      if (check.failed || !check.shop) throw Error("Missing ending result");
+      const [reward, label, code] = gift
+        ? ["discount", "−10%", "DEMO-NEW0-10"]
+        : weave || pass === "fight" || !recall
+          ? ["shipping", "Бесплатная доставка", "DEMO-NEW0-SHIP"]
+          : [undefined, "", ""];
+      if (
+        check.failed ||
+        !check.shop ||
+        check.shown !== Boolean(code) ||
+        check.reward !== reward ||
+        check.label !== label ||
+        check.code !== code
+      )
+        throw Error("Unexpected collection label at dawn");
     }
     marks[id] = Number(((frame - firstFrame) / fps).toFixed(2));
     if (stills) await page.screenshot({ path: join(stills, id + ".png") });
@@ -275,6 +289,7 @@ try {
     weave,
     gift,
     recall,
+    explore: process.env.NEW0_EXPLORE === "1",
     ...(promise ? { promise: true } : {}),
     ...(process.env.NEW0_SKIP_CLOAK === "1" ? { sew: false } : {}),
     inspectStairs: verify && process.env.NEW0_VERIFY_COURT === "1",

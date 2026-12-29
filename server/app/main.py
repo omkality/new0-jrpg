@@ -45,8 +45,9 @@ class AtelierPreview(Body):
 
 
 class AtelierResult(Body):
-    percent: Literal[0, 5, 10, 15, 20]
-    code: str | None
+    reward: atelier.Reward
+    percent: atelier.Percent
+    code: atelier.Code | None
     threads: list[atelier.Thread]
 
 
@@ -325,11 +326,11 @@ def create_app(settings=None):
         if settings.competition_open:
             raise HTTPException(403, "Образец награды доступен только в демонстрационном режиме")
         try:
-            percent, threads = atelier.preview(body.events)
+            reward, threads = atelier.preview(body.events)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
-        code = f"DEMO-NEW0-{percent:02d}" if percent else None
-        return AtelierResult(percent=percent, code=code, threads=threads)
+        percent, code = atelier.REWARDS[reward]
+        return AtelierResult(reward=reward, percent=percent, code=code, threads=threads)
 
     @app.post("/api/auth/telegram")
     def telegram_login(body: Login):

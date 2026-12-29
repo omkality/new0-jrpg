@@ -1,11 +1,95 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { isDemoReward } from "../src/chapter/atelier.ts";
 import { ForestChapter } from "../src/chapter/forest.ts";
 import { COFFER, TOLL } from "../src/chapter/bell-quest.ts";
 import { DAWN_TIME, PEAL } from "../src/chapter/tower.ts";
 
 const solved = ["wave", "thorn", "sun"];
 const finale = ["bell", "archive", "tower", "dawn"];
+
+const spindle = ["choir", "key", "atelier", "curtain", "spindle"];
+const sewn = [...spindle, "mimic", ...solved, "cloak"];
+const promised = [
+  "promise",
+  ...sewn,
+  "solo",
+  "bell",
+  "archive",
+  "release",
+  "tower",
+];
+const findings = ["spindle", "mimic", "seals", "cloak"];
+const rewardRoutes = [
+  [["choir", "hint", ...solved, ...finale], [], "none"],
+  [["choir", "thorn", ...solved, ...finale], [], "none"],
+  [["choir", ...solved, ...finale], ["seals"], "shipping"],
+  [["choir", "mimic", "hint", ...solved, ...finale], ["mimic"], "shipping"],
+
+  [[...spindle, "hint", ...solved, ...finale], ["spindle"], "shipping"],
+  [[...promised, "dawn"], findings, "shipping"],
+  [[...promised, "gift", "dawn"], [...findings, "gift"], "discount"],
+];
+
+test("each route accepts one matching demo outcome, with 10% reserved for the gift", () => {
+  const valid = {
+    none: { reward: "none", percent: 0, code: null },
+    shipping: { reward: "shipping", percent: 0, code: "DEMO-NEW0-SHIP" },
+    discount: { reward: "discount", percent: 10, code: "DEMO-NEW0-10" },
+  };
+  for (const [events, threads, outcome] of rewardRoutes) {
+    for (const reward of ["none", "shipping", "discount", "", undefined])
+      for (const percent of [0, 5, 10, 15, 20, "10", null, undefined])
+        for (const code of [
+          null,
+          "DEMO-NEW0-SHIP",
+          "DEMO-NEW0-05",
+          "DEMO-NEW0-10",
+          "DEMO-NEW0-15",
+          "DEMO-NEW0-20",
+          undefined,
+        ]) {
+          const expected = valid[outcome];
+          assert.equal(
+            isDemoReward({ reward, percent, code, threads }, events),
+            reward === expected.reward &&
+              percent === expected.percent &&
+              code === expected.code,
+            JSON.stringify([outcome, reward, percent, code, threads]),
+          );
+        }
+  }
+});
+
+test("a stale receipt cannot change what was found or which ending the player chose", () => {
+  const kept = [...promised, "dawn"];
+  const gift = [...promised, "gift", "dawn"];
+  const shipping = {
+    reward: "shipping",
+    percent: 0,
+    code: "DEMO-NEW0-SHIP",
+    threads: findings,
+  };
+  const discount = {
+    reward: "discount",
+    percent: 10,
+    code: "DEMO-NEW0-10",
+    threads: [...findings, "gift"],
+  };
+  assert.ok(!isDemoReward(discount, kept));
+  assert.ok(!isDemoReward(shipping, gift));
+  assert.ok(!isDemoReward(shipping, promised));
+  assert.ok(!isDemoReward(null, kept));
+  for (const threads of [
+    null,
+    undefined,
+    [],
+    ["spindle"],
+    ["seals", "mimic", "cloak", "cloak"],
+    [...findings, "unknown"],
+  ])
+    assert.ok(!isDemoReward({ ...shipping, threads }, kept));
+});
 
 function hold(g, seconds, x = 0, z = 0) {
   for (let i = 0; i < Math.ceil(60 * seconds); i++)

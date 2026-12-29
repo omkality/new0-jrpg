@@ -1,5 +1,5 @@
 import type { Obstacle } from "../world-layout.ts";
-import type { ViewShot, Sign } from "./bell-quest.ts";
+import { INSCRIPTION, type ViewShot, type Sign } from "./bell-quest.ts";
 
 // Both branches meet behind a bolt that can only be lifted from the workshop.
 // Wall segments describe the inner edge of the masonry, in world coordinates.
@@ -114,6 +114,44 @@ export const WING_SHOTS: Record<WingScreen, ViewShot> = {
     target: { x: 29.7, y: 4.12, z: -28 },
   },
 };
+const THREADS = ["spindle", "seals", "mimic", "cloak", "gift"] as const;
+type DemoReward = { threads: (typeof THREADS)[number][] } & (
+  | { reward: "none"; percent: 0; code: null }
+  | { reward: "shipping"; percent: 0; code: "DEMO-NEW0-SHIP" }
+  | { reward: "discount"; percent: 10; code: "DEMO-NEW0-10" }
+);
+
+// Match the receipt to this run, even if a cached API still awards the spindle 10%.
+export function isDemoReward(
+  data: unknown,
+  events: readonly TraceEvent[],
+): data is DemoReward {
+  if (!data || typeof data !== "object" || events.at(-1) !== "dawn")
+    return false;
+  const { reward, percent, code, threads } = data as Partial<DemoReward>;
+  if (!Array.isArray(threads)) return false;
+  const presses = events.filter((event) =>
+    INSCRIPTION.some((sign) => sign === event),
+  );
+  const seals =
+    !events.includes("hint") &&
+    presses.length === INSCRIPTION.length &&
+    INSCRIPTION.every((sign, i) => sign === presses[i]);
+  const earned = THREADS.filter((id) =>
+    id === "seals" ? seals : events.includes(id),
+  );
+  if (
+    threads.length !== earned.length ||
+    !earned.every((id) => threads.includes(id))
+  )
+    return false;
+  if (earned.includes("gift"))
+    return reward === "discount" && percent === 10 && code === "DEMO-NEW0-10";
+  if (earned.length)
+    return reward === "shipping" && percent === 0 && code === "DEMO-NEW0-SHIP";
+  return reward === "none" && percent === 0 && code === null;
+}
+
 export class Atelier {
   seenDoor = false;
   key = false;
