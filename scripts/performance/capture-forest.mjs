@@ -255,20 +255,25 @@ try {
     if (id === "label" || id === "recap") {
       const check = await page.evaluate(() => ({
         shown: !document.querySelector("#woven-tag").hidden,
-        percent: document.querySelector("#thread-percent").textContent,
+        reward: document.querySelector("#woven-tag").dataset.reward,
+        label: document.querySelector("#thread-percent").textContent,
         code: document.querySelector("#thread-code").textContent,
         shop: document.querySelector("#collection").href,
         failed: !document.querySelector("#thread-retry").hidden,
       }));
       console.log("receipt", check);
-      const expected = weave ? 10 : pass === "fight" || !recall ? 5 : 0;
+      const [reward, label, code] = gift
+        ? ["discount", "−10%", "DEMO-NEW0-10"]
+        : weave || pass === "fight" || !recall
+          ? ["shipping", "Бесплатная доставка", "DEMO-NEW0-SHIP"]
+          : [undefined, "", ""];
       if (
         check.failed ||
         !check.shop ||
-        check.shown !== Boolean(expected) ||
-        check.percent !== (expected ? "−" + expected + "%" : "") ||
-        check.code !==
-          (expected ? "DEMO-NEW0-" + String(expected).padStart(2, "0") : "")
+        check.shown !== Boolean(code) ||
+        check.reward !== reward ||
+        check.label !== label ||
+        check.code !== code
       )
         throw Error("Unexpected collection label at dawn");
     }

@@ -57,7 +57,12 @@ async function enter(page, signed = false, seed = 59, autoplay = false) {
       });
     if (path === "/api/atelier/preview")
       return route.fulfill({
-        json: { percent: 5, code: "DEMO-NEW0-05", threads: ["seals", "mimic"] },
+        json: {
+          reward: "shipping",
+          percent: 0,
+          code: "DEMO-NEW0-SHIP",
+          threads: ["seals", "mimic"],
+        },
       });
     return route.fulfill({ status: 404, json: {} });
   });
@@ -106,13 +111,27 @@ async function enter(page, signed = false, seed = 59, autoplay = false) {
       .evaluate((b, t) => !b.hidden && b.textContent.includes(t), text);
   return { requests, touch, at, tap, walk, near, session };
 }
-async function checkUnfoldedTag(page, code) {
-  await expect(page.locator("#thread-code")).toHaveText(code);
+async function checkUnfoldedTag(page, reward) {
+  const tag = page.locator("#woven-tag");
+  const shipping = reward === "shipping";
+  await expect(tag).toHaveAttribute("data-reward", reward);
+  await expect(page.locator("#thread-code")).toHaveText(
+    shipping ? "DEMO-NEW0-SHIP" : "DEMO-NEW0-10",
+  );
+  await expect(page.locator("#thread-percent")).toHaveText(
+    shipping ? "Бесплатная доставка" : "−10%",
+  );
+  if (shipping) await expect(tag).not.toContainText("%");
   // The game clock is paused. The tag has a separate CSS delay for the dawn.
-  await page
-    .locator("#woven-tag")
-    .evaluate((e) => e.getAnimations().forEach((a) => a.finish()));
+  await tag.evaluate((e) => e.getAnimations().forEach((a) => a.finish()));
   await expect(page.locator("#thread-copy")).toBeVisible();
+  await expect(tag).toBeInViewport({ ratio: 1 });
+  const overflow = await tag.evaluate((el) =>
+    [el, ...el.querySelectorAll(".tag-top, .tag-code, #thread-percent")]
+      .filter((node) => node.scrollWidth > node.clientWidth)
+      .map((node) => node.id || node.className),
+  );
+  expect(overflow).toEqual([]);
 }
 async function checkArchivePanel(page, phase, tap) {
   if (
@@ -129,7 +148,7 @@ async function checkArchivePanel(page, phase, tap) {
     ].includes(phase)
   )
     return;
-  if (phase === "sunrise") await checkUnfoldedTag(page, "DEMO-NEW0-05");
+  if (phase === "sunrise") await checkUnfoldedTag(page, "shipping");
   const read = page.locator("#chapter button:visible");
   const missed = await read.evaluateAll((buttons) =>
     buttons
@@ -647,9 +666,10 @@ test("the dressmaker shortcut leads back to the chapel and reveals a single labe
     if (receipts.length === 1) return route.fulfill({ status: 503, json: {} });
     return route.fulfill({
       json: {
+        reward: "discount",
         percent: 10,
-        // A stale or inconsistent response must not expose a second discount.
-        code: receipts.length === 2 ? "DEMO-NEW0-05" : "DEMO-NEW0-10",
+        // Never pair the delivery code with a percentage discount.
+        code: receipts.length === 2 ? "DEMO-NEW0-SHIP" : "DEMO-NEW0-10",
         threads: ["spindle", "seals", "mimic", "cloak", "gift"],
       },
     });
@@ -686,7 +706,7 @@ test("the dressmaker shortcut leads back to the chapel and reveals a single labe
       await expect(page.locator("#epilogue")).toBeHidden();
       await expect(page.locator("#collection")).toBeHidden();
       expect(await page.locator("#chapter").innerText()).not.toMatch(
-        /промо|скидк|DEMO-NEW0|коллекци/i,
+        /промо|скидк|доставк|DEMO-NEW0|коллекци/i,
       );
       const missed = await page
         .locator("#chapter button:visible")
@@ -729,8 +749,7 @@ test("the dressmaker shortcut leads back to the chapel and reveals a single labe
   await expect(page.locator("#thread-retry")).toBeVisible();
   await expect(page.locator("#woven-tag")).toBeHidden();
   await tap("#thread-retry");
-  await checkUnfoldedTag(page, "DEMO-NEW0-10");
-  await expect(page.locator("#thread-percent")).toHaveText("−10%");
+  await checkUnfoldedTag(page, "discount");
   await expect(page.locator("#thread-code")).toHaveCount(1);
   expect(receipts[0]).toEqual({
     events: [
